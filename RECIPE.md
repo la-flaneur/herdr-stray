@@ -6,12 +6,12 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 
 ## What you see
 
-- **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Strayed".
+- **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named like the pane it replaces: the pane header's own name, two spaces and its folder (`~`-shortened), e.g. "t13  /private/tmp/herdr-stray-site". A mod pane's header shows only its name, so there is no program icon and the folder isn't dimmed.
   - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "this pane is out grazing" (lowercase on purpose; 15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "put back" (12px).
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
   - If the terminal ended: "this pane is done grazing" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it.
-  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds the space name with "⌄" (11px, `muted`, clickable: next space, at most 110px), "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "Put back" button (`raised`, 84×20).
+  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds the space name with "⌄" (11px, `muted`, clickable: next space, at most 110px), "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "put back" button (`raised`, 84×20).
   - **Bottom border:** 1px, `border`, or `accent` while the bar has the keyboard (then also an `accent` "← → panes  ↑ ↓ spaces" hint).
   - **Terminal:** below the bar, in the Herdr theme's background, foreground and 16 ANSI colours. It uses the layout's terminal font if installed system-wide, else SF Mono.
 
@@ -25,7 +25,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - Clicking the title bar gives it the keyboard; then plain ←/→ and ↑/↓ switch repeatedly and the bar keeps the keyboard across switches. Enter/Esc return the keyboard to the terminal.
   - The main window never moves: putting a terminal back has to focus its placeholder (which shows that space), so each switch notes the shown space, tab and focused pane first and selects them again after.
   - Dragging the bar moves the window.
-  - ⌘⇧O, "Put back", the close button, Ctrl+\ (detach) or the program ending all put it back.
+  - ⌘⇧O, "put back", the close button, Ctrl+\ (detach) or the program ending all put it back.
 - **Agent status:** the dot and label follow it within 1.5s. The theme follows Herdr's theme too.
 - **Window frame:** the window is always on top (`NSWindow.Level.floating`) and on every Space. Its frame is saved on every move/resize and restored on the next pop-out, if it's still on a screen.
 - **Other panes are never resized:** the window attaches to the one terminal only.
@@ -38,7 +38,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - `ctl`: an invisible 2×2px `kind: "window"` overlay (key `stray-window`, `keep: true`) that takes the app's commands while a pane is out.
   - `bar`: only when the app isn't installed; an in-app window fallback with the same title bar.
 - **Pop out:**
-  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to "Strayed".
+  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to the replaced pane's header text (name, two spaces, folder).
   2. `pane.swap {pane: slot, target: pane}`, so the slot comes first.
   3. `terminal.park {terminal}`, then `hc keep <t>` (park turns keep off).
   4. Write `.float/state.json`, then `open -g -a "~/Applications/Herdr Stray.app" --args <.float dir>`.

@@ -114,6 +114,15 @@ function openCtl() {
   });
 }
 
+/** The text Herdr's pane header shows for a terminal pane: its name, then its folder. */
+function headerText(p) {
+  const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+  const h = home();
+  const cwd = p.cwd ?? "";
+  const folder = cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+  return folder ? `${name}  ${folder}` : name;
+}
+
 /** Moves `terminal`'s pane out (Herdr Stray, else an in-app window); a placeholder keeps its spot.
  *  `reuse`: the controller window already open (when switching panes). */
 async function popOut(cx, terminal, reuse = null) {
@@ -123,7 +132,9 @@ async function popOut(cx, terminal, reuse = null) {
   run("pane.split", { pane: pane.pane, direction: "right", mod: "stray", props: { role: "slot", terminal } });
   const slot = await waitFor(cx, () => panes().find((p) => p.mod === "stray" && !before.has(p.pane)));
   if (!slot) throw new Error("the placeholder pane didn't appear");
-  run("pane.rename", { pane: slot.pane, name: "Strayed" });
+  // Name the placeholder like the pane it stands in for (a mod pane's header shows
+  // only its name: no program icon or dimmed folder).
+  run("pane.rename", { pane: slot.pane, name: headerText(pane) });
   // A closing pane's space goes to the pane before it, so put the placeholder
   // first: [slot | pane]. When the pane goes, the slot gets exactly its spot.
   run("pane.swap", { pane: slot.pane, target: pane.pane });
@@ -168,7 +179,7 @@ async function popIn(cx, { keepWindow = false, view = null } = {}) {
     finish(s, keepWindow);
     if (slotPane) run("pane.close", { pane: s.slot });
   }
-  if (view) restoreView(view);
+  if (view) await restoreView(cx, view);
   // Last: when the popout's own window is doing this, closing it ends this task.
   if (!keepWindow && s.overlay && props()?.overlay === s.overlay) closeOverlay(s.overlay);
   return s;
@@ -203,18 +214,27 @@ function captureView() {
   return { space: sp?.id, tab: sp?.tabs.find((t) => t.active)?.id, pane: focused()?.pane };
 }
 
-function restoreView(v) {
+/** Puts the main window back on `v`. Herdr can apply a focus from the switch a
+ *  moment later, so it keeps checking for a while and selects `v` again if moved. */
+async function restoreView(cx, v) {
   if (!v?.space) return;
-  if (spaces().find((x) => x.active)?.id !== v.space) run("space.select", { id: v.space });
-  if (v.tab && spaces().some((x) => x.tabs.some((t) => t.id === v.tab))) run("tab.select", { id: v.tab });
-  if (v.pane && panes().some((p) => p.pane === v.pane)) run("pane.focus", { pane: v.pane });
+  for (let i = 0; i < 8; i++) {
+    const shown = spaces().find((x) => x.active);
+    const moved = shown?.id !== v.space || (v.tab && shown?.tabs.find((t) => t.active)?.id !== v.tab);
+    if (moved || i === 0) {
+      run("space.select", { id: v.space });
+      if (v.tab && spaces().some((x) => x.tabs.some((t) => t.id === v.tab))) run("tab.select", { id: v.tab });
+      if (v.pane && panes().some((p) => p.pane === v.pane)) run("pane.focus", { pane: v.pane });
+    }
+    await cx.sleep(200);
+  }
 }
 
 async function switchTo(cx, s, next) {
   const view = captureView();
   await popIn(cx, { keepWindow: true });
   await popOut(cx, next, s.float ? s.overlay : null);
-  restoreView(view);
+  await restoreView(cx, view);
 }
 
 /** Shows the previous/next terminal of the placeholder's space in the stray window. */
@@ -493,6 +513,6 @@ export default class Stray extends View {
           .when(focusedBar && !this.busy, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("← → panes  ↑ ↓ spaces"))),
       )
       .child(button("popout-next", "›", (cx) => this.act(cx, (cx) => cycle(cx, 1))))
-      .child(button("popout-back", "Put back", (cx) => this.act(cx, (cx) => popIn(cx)), true));
+      .child(button("popout-back", "put back", (cx) => this.act(cx, (cx) => popIn(cx)), true));
   }
 }

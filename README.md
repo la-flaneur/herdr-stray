@@ -54,7 +54,7 @@ If ⌘⇧O is already taken, the installer leaves it alone and tells you. Bind a
 | Floating window, anywhere | **⌃⌥↑ / ⌃⌥↓**, or **⌘⌥↑ / ⌘⌥↓**, or click the space name | Show a pane from the previous / next space |
 | Floating window, title bar clicked | **← / →** and **↑ / ↓** | Same, as many times as you like |
 | Floating window, title bar clicked | **Enter** or **Esc** | Back to typing in the terminal |
-| Floating window | **⌘⇧O**, **Put back** button, or close it | Put it back |
+| Floating window | **⌘⇧O**, **put back** button, or close it | Put it back |
 
 - **Drag the title bar** to move the window; drag its edges to resize it.
 - **One pane at a time:** popping out another pane puts the first one back.

@@ -210,7 +210,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     spaceButton.lineBreakMode = .byTruncatingTail
     spaceButton.translatesAutoresizingMaskIntoConstraints = false
     spaceButton.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
-    backButton = HeaderButton("Put back", bold: true) { [weak self] in self?.popBackIn() }
+    backButton = HeaderButton("put back", bold: true) { [weak self] in self?.popBackIn() }
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3.5
     dot.translatesAutoresizingMaskIntoConstraints = false
@@ -316,7 +316,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     dot.layer?.backgroundColor = color(state.status.flatMap { t[$0] }, dim).cgColor
     for b in [prevButton!, nextButton!] { b.contentTintColor = muted; b.attributedTitle = NSAttributedString(string: b.title, attributes: [.foregroundColor: muted, .font: b.font!]) }
     backButton.layer?.backgroundColor = raised.cgColor
-    backButton.attributedTitle = NSAttributedString(string: "Put back", attributes: [.foregroundColor: fg, .font: backButton.font!])
+    backButton.attributedTitle = NSAttributedString(string: "put back", attributes: [.foregroundColor: fg, .font: backButton.font!])
     window.title = state.title ?? terminal
 
     if attached != terminal { attach(terminal, state: state) }
