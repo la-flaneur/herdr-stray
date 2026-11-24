@@ -21,6 +21,7 @@ let cmdPath = floatDir + "/cmd.json"
 struct FloatState: Decodable, Equatable {
   var terminal: String?
   var title: String?
+  var space: String?
   var pos: Int?
   var count: Int?
   var status: String?
@@ -135,10 +136,11 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   let dot = NSView()
   let label = NSTextField(labelWithString: "")
   let posLabel = NSTextField(labelWithString: "")
-  let hint = NSTextField(labelWithString: "← →")
+  let hint = NSTextField(labelWithString: "← → panes  ↑ ↓ spaces")
   var prevButton: HeaderButton!
   var nextButton: HeaderButton!
   var backButton: HeaderButton!
+  var spaceButton: HeaderButton!
   var termView: LocalProcessTerminalView?
   var shown: FloatState?
   var attached: String?
@@ -202,6 +204,12 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     prevButton = HeaderButton("‹") { sendCommand("prev") }
     nextButton = HeaderButton("›") { sendCommand("next") }
+    spaceButton = HeaderButton("") { sendCommand("space-next") }
+    spaceButton.toolTip = "Next space (⌃⌥↓)"
+    spaceButton.font = .systemFont(ofSize: 11)
+    spaceButton.lineBreakMode = .byTruncatingTail
+    spaceButton.translatesAutoresizingMaskIntoConstraints = false
+    spaceButton.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
     backButton = HeaderButton("Send home", bold: true) { [weak self] in self?.popBackIn() }
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3.5
@@ -214,14 +222,18 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     posLabel.font = .systemFont(ofSize: 11)
     hint.font = .systemFont(ofSize: 10)
     label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    for v in [prevButton!, dot, label, posLabel, hint, nextButton!, backButton!] as [NSView] { header.addSubview(v) }
+    for v in [spaceButton!, prevButton!, dot, label, posLabel, hint, nextButton!, backButton!] as [NSView] { header.addSubview(v) }
 
     NSLayoutConstraint.activate([
       header.topAnchor.constraint(equalTo: content.topAnchor),
       header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
       header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
       header.heightAnchor.constraint(equalToConstant: 30),
-      prevButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 74),
+      spaceButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 74),
+      spaceButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      spaceButton.heightAnchor.constraint(equalToConstant: 20),
+      spaceButton.widthAnchor.constraint(lessThanOrEqualToConstant: 110),
+      prevButton.leadingAnchor.constraint(equalTo: spaceButton.trailingAnchor, constant: 2),
       prevButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
       prevButton.widthAnchor.constraint(equalToConstant: 20),
       dot.leadingAnchor.constraint(equalTo: prevButton.trailingAnchor, constant: 6),
@@ -244,15 +256,17 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       backButton.widthAnchor.constraint(equalToConstant: 84),
     ])
 
-    // ⌃⌥← / ⌃⌥→ (or ⌘⌥← / ⌘⌥→) switch panes and ⌘⇧O pops back in, from anywhere in the
-    // window, even while the terminal has the keyboard. Plain ⌥← / ⌥→ stay word jumps in the
-    // terminal, and ⌃← / ⌃→ belong to macOS Spaces.
+    // ⌃⌥← / ⌃⌥→ (or ⌘⌥← / ⌘⌥→) switch panes, ⌃⌥↑ / ⌃⌥↓ switch Herdr spaces and ⌘⇧O
+    // sends the stray home, from anywhere in the window, even while the terminal has the
+    // keyboard. Plain ⌥← / ⌥→ stay word jumps in the terminal; ⌃ + arrows belong to macOS.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self else { return e }
       let mods = e.modifierFlags.intersection([.command, .option, .shift, .control])
       let switching = mods == [.control, .option] || mods == [.command, .option]
       if switching && e.keyCode == 123 { sendCommand("prev"); return nil }
       if switching && e.keyCode == 124 { sendCommand("next"); return nil }
+      if switching && e.keyCode == 126 { sendCommand("space-prev"); return nil }
+      if switching && e.keyCode == 125 { sendCommand("space-next"); return nil }
       if mods == [.command, .shift] && e.charactersIgnoringModifiers?.lowercased() == "o" { self.popBackIn(); return nil }
       return e
     }
@@ -262,7 +276,9 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     switch e.keyCode {
     case 123: sendCommand("prev")
     case 124: sendCommand("next")
-    case 36, 53, 125: if let t = termView { window.makeFirstResponder(t) }  // return, esc, down
+    case 126: sendCommand("space-prev")
+    case 125: sendCommand("space-next")
+    case 36, 53: if let t = termView { window.makeFirstResponder(t) }  // return, esc
     default: return false
     }
     return true
@@ -292,6 +308,9 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     label.textColor = fg
     if let p = state.pos, let c = state.count, c > 1 { posLabel.stringValue = "\(p)/\(c)" } else { posLabel.stringValue = "" }
     posLabel.textColor = dim
+    let spaceName = (state.space ?? "").isEmpty ? "" : "\(state.space!) ⌄"
+    spaceButton.isHidden = spaceName.isEmpty
+    spaceButton.attributedTitle = NSAttributedString(string: spaceName, attributes: [.foregroundColor: muted, .font: spaceButton.font!])
     hint.textColor = accent
     hint.isHidden = !header.focused
     dot.layer?.backgroundColor = color(state.status.flatMap { t[$0] }, dim).cgColor

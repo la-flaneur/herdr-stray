@@ -7,10 +7,10 @@
 //           "Strayed — press Y to send it home".
 //   "ctl"   invisible: while a pane is out in the Herdr Stray app (its own
 //           always-on-top macOS window, ~/Applications/Herdr Stray.app), takes
-//           that app's commands (next / prev / in) from .float/cmd.json and
+//           that app's commands (next / prev / space-next / space-prev / in) from .float/cmd.json and
 //           keeps .float/state.json (which terminal, its label, the theme) current.
 //   "bar"   only without Herdr Stray: the title bar of an in-app window instead.
-//           Click it, then ← / → switch which pane of that tab is popped out.
+//           Click it, then ← / → switch panes of that space, ↑ / ↓ switch spaces.
 //
 // State is shared("stray"): { terminal, slot, tab, overlay, float }. One pane at a time.
 
@@ -19,7 +19,7 @@ import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
 import {
   appHome, checking, closeOverlay, exec, focused, home, nextCommand, notify, openOverlay, panes,
-  props, readTextFile, run, settings, setShared, shared, terminals, theme, watchFolder,
+  props, readTextFile, run, settings, setShared, shared, spaces, terminals, theme, watchFolder,
 } from "herdr";
 
 const KEY = "stray";
@@ -83,6 +83,7 @@ function floatState(s) {
   return {
     terminal: s.terminal,
     title: `${info?.program?.name ?? s.terminal}${folder ? ` · ${folder}` : ""}`,
+    space: spaceOf(s.tab)?.name ?? null,
     pos: list.indexOf(s.terminal) + 1,
     count: list.length,
     status: info?.status ?? null,
@@ -146,7 +147,7 @@ async function popOut(cx, terminal, reuse = null) {
 }
 
 /** Returns the popped-out terminal into its placeholder's spot. */
-async function popIn(cx, { keepWindow = false } = {}) {
+async function popIn(cx, { keepWindow = false, view = null } = {}) {
   const s = state();
   if (!s) return null;
   // Herdr Stray lets go of the terminal first, so Herdr's pane is its only viewer.
@@ -167,6 +168,7 @@ async function popIn(cx, { keepWindow = false } = {}) {
     finish(s, keepWindow);
     if (slotPane) run("pane.close", { pane: s.slot });
   }
+  if (view) restoreView(view);
   // Last: when the popout's own window is doing this, closing it ends this task.
   if (!keepWindow && s.overlay && props()?.overlay === s.overlay) closeOverlay(s.overlay);
   return s;
@@ -180,22 +182,70 @@ function finish(s, keepWindow) {
   if (!keepWindow && s.overlay && props()?.overlay !== s.overlay) closeOverlay(s.overlay);
 }
 
-/** The terminals the popout can switch between: the placeholder's tab, in order. */
-function cycleList(s) {
-  const tabPanes = panes().filter((p) => p.tab === s.tab);
-  return tabPanes
-    .map((p) => (p.pane === s.slot ? s.terminal : p.terminal))
-    .filter((t) => t);
+/** The space a tab belongs to. */
+function spaceOf(tab) {
+  return spaces().find((sp) => (sp.tabs ?? []).some((t) => t.id === tab));
 }
 
+/** The terminals the stray window can switch between: every terminal pane of the
+ *  placeholder's space, tab by tab, in layout order (the placeholder stands for the stray). */
+function cycleList(s) {
+  const tabs = spaceOf(s.tab)?.tabs.map((t) => t.id) ?? [s.tab];
+  const all = panes();
+  return tabs.flatMap((tab) =>
+    all.filter((p) => p.tab === tab).map((p) => (p.pane === s.slot ? s.terminal : p.terminal)).filter(Boolean));
+}
+
+/** What the main window shows, so switching from the stray window can put it back.
+ *  (Bringing a terminal home needs its placeholder focused, which shows that space.) */
+function captureView() {
+  const sp = spaces().find((x) => x.active);
+  return { space: sp?.id, tab: sp?.tabs.find((t) => t.active)?.id, pane: focused()?.pane };
+}
+
+function restoreView(v) {
+  if (!v?.space) return;
+  if (spaces().find((x) => x.active)?.id !== v.space) run("space.select", { id: v.space });
+  if (v.tab && spaces().some((x) => x.tabs.some((t) => t.id === v.tab))) run("tab.select", { id: v.tab });
+  if (v.pane && panes().some((p) => p.pane === v.pane)) run("pane.focus", { pane: v.pane });
+}
+
+async function switchTo(cx, s, next) {
+  const view = captureView();
+  await popIn(cx, { keepWindow: true });
+  await popOut(cx, next, s.float ? s.overlay : null);
+  restoreView(view);
+}
+
+/** Shows the previous/next terminal of the placeholder's space in the stray window. */
 async function cycle(cx, step) {
   const s = state();
   if (!s) return;
   const list = cycleList(s);
   if (list.length < 2) return;
-  const next = list[(list.indexOf(s.terminal) + step + list.length) % list.length];
-  await popIn(cx, { keepWindow: true });
-  await popOut(cx, next, s.float ? s.overlay : null);
+  await switchTo(cx, s, list[(list.indexOf(s.terminal) + step + list.length) % list.length]);
+}
+
+/** Moves the stray window to the previous/next space that has a terminal: the one
+ *  focused in that space's shown tab if it can tell, else that tab's first. */
+async function switchSpace(cx, step) {
+  const s = state();
+  if (!s) return;
+  const all = panes();
+  const firstIn = (sp) => {
+    const tabs = [...sp.tabs.filter((t) => t.active), ...sp.tabs.filter((t) => !t.active)];
+    for (const t of tabs) {
+      const p = all.find((p) => p.tab === t.id && p.terminal);
+      if (p) return p.terminal;
+    }
+    return null;
+  };
+  const here = spaceOf(s.tab)?.id;
+  const list = spaces().filter((sp) => sp.id === here || firstIn(sp));
+  if (list.length < 2) return;
+  const sp = list[(list.findIndex((x) => x.id === here) + step + list.length) % list.length];
+  const next = firstIn(sp);
+  if (next) await switchTo(cx, s, next);
 }
 
 function fail(e) {
@@ -288,7 +338,9 @@ export default class Stray extends View {
         last = c.id;
         if (c.cmd === "next") this.act(cx, (cx) => cycle(cx, 1));
         else if (c.cmd === "prev") this.act(cx, (cx) => cycle(cx, -1));
-        else if (c.cmd === "in") this.act(cx, (cx) => popIn(cx));
+        else if (c.cmd === "space-next") this.act(cx, (cx) => switchSpace(cx, 1));
+        else if (c.cmd === "space-prev") this.act(cx, (cx) => switchSpace(cx, -1));
+        else if (c.cmd === "in") this.act(cx, (cx) => popIn(cx, { view: captureView() }));
       }
     });
   }
@@ -424,7 +476,9 @@ export default class Stray extends View {
       .on_key_down((e, cx) => {
         if (e.key === "left") this.act(cx, (cx) => cycle(cx, -1));
         else if (e.key === "right") this.act(cx, (cx) => cycle(cx, 1));
-        else if (e.key === "enter" || e.key === "escape" || e.key === "down") run("pane.focus", { terminal: address });
+        else if (e.key === "up") this.act(cx, (cx) => switchSpace(cx, -1));
+        else if (e.key === "down") this.act(cx, (cx) => switchSpace(cx, 1));
+        else if (e.key === "enter" || e.key === "escape") run("pane.focus", { terminal: address });
         else return;
         cx.stop_propagation();
       })
@@ -447,7 +501,7 @@ export default class Stray extends View {
           .child(div().truncate().text_color(t.foreground).child(`${info?.program?.name ?? address}${folder ? ` · ${folder}` : ""}`))
           .when(list.length > 1 && pos >= 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${pos + 1}/${list.length}`)))
           .when(this.busy, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).frames(["·", "··", "···"], 250)))
-          .when(focusedBar && !this.busy, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("← →"))),
+          .when(focusedBar && !this.busy, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("← → panes  ↑ ↓ spaces"))),
       )
       .child(button("popout-next", "›", (cx) => this.act(cx, (cx) => cycle(cx, 1))))
       .child(button("popout-back", "Send home", (cx) => this.act(cx, (cx) => popIn(cx)), true));
