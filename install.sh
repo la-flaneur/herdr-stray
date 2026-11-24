@@ -21,7 +21,8 @@ xcrun --find swift >/dev/null 2>&1 || fail "Swift isn't installed. Run: xcode-se
 step "Installing the mod into $HERDR_HOME/mods/stray"
 mkdir -p "$HERDR_HOME/mods/stray"
 # The app's source stays in this repo; Herdr only needs the mod itself.
-cp "$REPO/mods/stray/main.js" "$REPO/mods/stray/mod.json" "$REPO/mods/stray/lamb.svg" "$HERDR_HOME/mods/stray/"
+rm -f "$HERDR_HOME/mods/stray/lamb.svg"
+cp "$REPO/mods/stray/main.js" "$REPO/mods/stray/mod.json" "$REPO/mods/stray/pasture.svg" "$REPO/mods/stray/fence.svg" "$HERDR_HOME/mods/stray/"
 
 step "Adding the ⌘⇧O shortcut"
 if [ -f "$HERDR_HOME/keys.json" ]; then

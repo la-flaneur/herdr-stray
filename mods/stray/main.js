@@ -252,52 +252,15 @@ function fail(e) {
   notify({ title: "Stray", body: String(e?.message ?? e), level: "error" });
 }
 
-// A lamb (Japanese text art, traced into lamb.svg so its strokes land exactly
-// where the original font put them, its "ﾒｪﾒｪ" swapped for a text "baa") that
-// has wandered off outside a text fence.
-// The SVG takes the text colour, so it follows the theme. Once the pane ended,
-// only the fence is left.
-const LAMB = { path: "mods/stray/lamb.svg", width: 333, height: 278, scale: 0.5 };
-const FENCE = [
-  " |    |    | ",
-  "-+----+----+-",
-  " |    |    | ",
-  " |    |    | ",
-  " |    |    | ",
-  "-+----+----+-",
-  " |    |    | ",
-  " |    |    | ",
-  "'',,'''',,'''",
-];
+// A lamb that has wandered off outside its fence. The lamb is Japanese text art,
+// traced so every stroke sits where the original font put it; the fence and grass
+// are drawn in the same broken-stroke style. Both SVGs take the text colour, so
+// they follow the theme. Once the pane ended, only the fence is left (fence.svg).
+const PASTURE = { width: 391, height: 278, scale: 0.35 };
 
 function strayArt(t, ended) {
-  const mono = String(settings().font_family ?? "monospace");
-  const fence = v_flex()
-    .flex_none()
-    .font_family(mono)
-    .text_size(7)
-    .line_height("8px")
-    .whitespace_nowrap()
-    .text_color(t.dim)
-    .children(FENCE.map((l) => div().child(l)));
-  const w = Math.round(LAMB.width * LAMB.scale), h = Math.round(LAMB.height * LAMB.scale);
-  return h_flex()
-    .mb(10)
-    .gap(12)
-    .items_end()
-    .child(fence)
-    .child(
-      ended
-        ? div().w(w).h(h)
-        : div()
-            .relative()
-            .flex_none()
-            .w(w)
-            .h(h)
-            .child(svg(LAMB.path).w(w).h(h).text_color(t.muted))
-            // Where the original's "ﾒｪﾒｪ" was, beside the mouth (in the SVG's own pixels).
-            .child(div().absolute().left(Math.round(261 * LAMB.scale)).top(Math.round(86 * LAMB.scale)).font_family(mono).text_size(12).text_color(t.muted).child("baa")),
-    );
+  const w = Math.round(PASTURE.width * PASTURE.scale), h = Math.round(PASTURE.height * PASTURE.scale);
+  return svg(ended ? "mods/stray/fence.svg" : "mods/stray/pasture.svg").flex_none().w(w).h(h).mb(10).text_color(t.muted);
 }
 
 // ------------------------------------------------------------------ the view
