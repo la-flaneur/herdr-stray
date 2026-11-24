@@ -7,7 +7,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 ## What you see
 
 - **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Strayed".
-  - Its card background is `canvas`. Centered on it, first the art: a text fence (10px terminal font, `dim`, 9 lines) and, 18px to its right, a Japanese text-art lamb saying "ﾒｪﾒｪ" (`mods/stray/lamb.svg`, traced from the original so every stroke sits where the original font put it; drawn at 250×208, tinted `muted`; hidden once the terminal ended). Then "Strayed" (15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
+  - Its card background is `canvas`. Centered on it, first the art: a text fence (7px terminal font, 8px lines, `dim`, 9 lines) and, 12px to its right, a Japanese text-art lamb saying "ﾒｪﾒｪ" (`mods/stray/lamb.svg`, traced from the original so every stroke sits where the original font put it; drawn at 167×139, tinted `muted`; hidden once the terminal ended). Then "Strayed" (15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
   - If the terminal ended: "The stray ended" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it.

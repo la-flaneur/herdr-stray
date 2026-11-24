@@ -256,7 +256,7 @@ function fail(e) {
 // where the original font put them) that has wandered off outside a text fence.
 // The SVG takes the text colour, so it follows the theme. Once the pane ended,
 // only the fence is left.
-const LAMB = { path: "mods/stray/lamb.svg", width: 333, height: 278, scale: 0.75 };
+const LAMB = { path: "mods/stray/lamb.svg", width: 333, height: 278, scale: 0.5 };
 const FENCE = [
   " |    |    | ",
   "-+----+----+-",
@@ -274,15 +274,15 @@ function strayArt(t, ended) {
   const fence = v_flex()
     .flex_none()
     .font_family(mono)
-    .text_size(10)
-    .line_height("11px")
+    .text_size(7)
+    .line_height("8px")
     .whitespace_nowrap()
     .text_color(t.dim)
     .children(FENCE.map((l) => div().child(l)));
   const w = Math.round(LAMB.width * LAMB.scale), h = Math.round(LAMB.height * LAMB.scale);
   return h_flex()
     .mb(10)
-    .gap(18)
+    .gap(12)
     .items_end()
     .child(fence)
     .child(ended ? div().w(w).h(h) : svg(LAMB.path).flex_none().w(w).h(h).text_color(t.muted));
