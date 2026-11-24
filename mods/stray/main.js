@@ -252,54 +252,44 @@ function fail(e) {
   notify({ title: "Stray", body: String(e?.message ?? e), level: "error" });
 }
 
-// A pixel-art fence with a sheep wandering off outside it (once the pane ended, only
-// the fence is left). One character per pixel; runs of one colour become one div.
-const SHEEP = [
-  "..........WWW.WWW.WWW......",
-  "........WWWWWWWWWWWWWWWW...",
-  "..WW.WWWWWWWWWWWWWWWWWWWW..",
-  ".WWWWWWWWWWWWWWWWWWWWWWWWW.",
-  ".WFFFFFWWWWWWWWWWWWWWWWWWWW",
-  "LFFFFFFFLWWWWWWWWWWWWWWWWWW",
-  "LFEeFEeFLWWWWWWWWWWWWWWWWW.",
-  ".FeeFeeFWWWWWWWWWWWWWWWWWWW",
-  ".FPFFFPFWWWWWWWWWWWWWWWWWWw",
-  "..FFFFFwWWWWWWWWWWWWWWWWWw.",
-  "...FFF.wwWWWWWWWWWWWWWWww..",
-  ".........wwwwwwwwwwwwwww...",
-  "..........LL.......LL......",
-  "..........LL.......LL......",
+// A text-art lamb that has wandered off outside its fence (once the pane ended,
+// only the fence is left). Columns 0-12 are the fence; the last line is grass.
+const PASTURE = [
+  "                                     ,/       ",
+  "                             _.-~~-.//        ",
+  " |    |    |         /~\\   ,'        `.       ",
+  "-+----+----+-       ( \\ \\ /     .      \\      ",
+  " |    |    |         \\ \\ Y            -,)  baa",
+  " |    |    |          `-'\\           _/       ",
+  " |    |    |    _,.-~~~~-'`.       ,'         ",
+  "-+----+----+-  <             \\     |          ",
+  " |    |    |    `.            )    |          ",
+  " |    |    |      ) ),~~~~~~~~(  ) )          ",
+  " |    |    |      U U         U  U            ",
+  "''',,'''',,'''',,'''',,'''',,'''',,'''',,''   ",
 ];
-const SHEEP_COLORS = { W: "#f4f1ea", w: "#cbc8c0", F: "#3d3a3d", L: "#4d4a4d", E: "#ffffff", e: "#0d0d0d", P: "#f28c9e" };
-const PIXEL = 5;
-
-function pastureRows(ended) {
-  const top = 2;
-  const rows = [];
-  for (let i = 0; i < SHEEP.length + top; i++) {
-    const fence = i === 3 || i === 9 ? "############" : ".#....#....#";
-    const sheep = i < top || ended ? ".".repeat(SHEEP[0].length) : SHEEP[i - top];
-    rows.push(fence + "......" + sheep);
-  }
-  rows.push([...rows[0]].map((_, i) => (i % 5 === 0 || i % 5 === 2) && i % 3 ? "g" : ".").join(""));
-  return rows;
-}
+const FENCE_COLS = 13;
 
 function strayArt(t, ended) {
-  const colors = { ...SHEEP_COLORS, "#": t.dim, g: "#5f8a5c" };
-  const row = (line) => {
-    const runs = [];
-    for (let i = 0; i < line.length; ) {
-      let j = i;
-      while (j < line.length && line[j] === line[i]) j++;
-      const c = colors[line[i]];
-      const run = div().flex_none().w((j - i) * PIXEL).h(PIXEL);
-      runs.push(c ? run.bg(c) : run);
-      i = j;
-    }
-    return h_flex().h(PIXEL).children(runs);
+  const mono = String(settings().font_family ?? "monospace");
+  const last = PASTURE.length - 1;
+  const line = (text, i) => {
+    if (i === last) return div().text_color("#5f8a5c").child(text);
+    const fence = text.slice(0, FENCE_COLS), rest = text.slice(FENCE_COLS);
+    const baa = rest.indexOf("baa");
+    const lamb = baa < 0 ? rest : rest.slice(0, baa);
+    return h_flex()
+      .child(div().text_color(t.dim).child(fence))
+      .child(div().text_color(t.muted).child(ended ? " ".repeat(lamb.length) : lamb))
+      .when(baa >= 0 && !ended, (el) => el.child(div().text_color(t.dim).child(rest.slice(baa))));
   };
-  return v_flex().mb(10).children(pastureRows(ended).map(row));
+  return v_flex()
+    .mb(10)
+    .font_family(mono)
+    .text_size(10)
+    .line_height("11px")
+    .whitespace_nowrap()
+    .children(PASTURE.map(line));
 }
 
 // ------------------------------------------------------------------ the view
