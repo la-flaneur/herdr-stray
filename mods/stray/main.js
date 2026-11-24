@@ -256,7 +256,7 @@ function fail(e) {
 // traced so every stroke sits where the original font put it; the fence and grass
 // are drawn in the same broken-stroke style. Both SVGs take the text colour, so
 // they follow the theme. Once the pane ended, only the fence is left (fence.svg).
-const PASTURE = { width: 391, height: 278, scale: 0.35 };
+const PASTURE = { width: 445, height: 278, scale: 0.35 };
 
 function strayArt(t, ended) {
   const w = Math.round(PASTURE.width * PASTURE.scale), h = Math.round(PASTURE.height * PASTURE.scale);
