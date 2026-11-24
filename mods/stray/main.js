@@ -4,7 +4,7 @@
 //   (none)  opened by ⌘⇧O (keys.json "mod.open:stray"): pops the focused pane
 //           out, or pops it back in when pressed on the placeholder.
 //   "slot"  the placeholder pane left where the terminal was, same size:
-//           "Strayed — press Y to send it home".
+//           "this panel has strayed — press Y to send it home".
 //   "ctl"   invisible: while a pane is out in the Herdr Stray app (its own
 //           always-on-top macOS window, ~/Applications/Herdr Stray.app), takes
 //           that app's commands (next / prev / space-next / space-prev / in) from .float/cmd.json and
@@ -398,7 +398,7 @@ export default class Stray extends View {
       .bg(t.canvas)
       .text_size(13)
       .child(strayArt(t, ended))
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(ended ? "The stray ended" : "Strayed"))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(ended ? "The stray ended" : "this panel has strayed"))
       .child(div().text_color(t.muted).child(`${name} · ${address}`))
       .child(
         h_flex()

@@ -1,6 +1,6 @@
 # herdr-stray
 
-Let one pane stray from the herd. **herdr-stray** pops a single [Herdr](https://herdr.dev) pane out into its own small window that floats above every other app, so an agent can sit on top of your browser while you work. Its spot in Herdr keeps its size and waits for it: *"Strayed — press Y to send it home."*
+Let one pane stray from the herd. **herdr-stray** pops a single [Herdr](https://herdr.dev) pane out into its own small window that floats above every other app, so an agent can sit on top of your browser while you work. Its spot in Herdr keeps its size and waits for it: *"this panel has strayed — press Y to send it home."*
 
 Handy on a laptop screen: keep a coding agent floating in a corner while you check the frontend it's changing.
 

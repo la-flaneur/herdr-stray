@@ -1,13 +1,13 @@
 # herdr-stray
 
-Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "Strayed — press Y to send it home". From the floating window, ⌃⌥←/→ switches which pane of that space is out and ⌃⌥↑/↓ moves to another space, while the main window stays where it is.
+Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "this panel has strayed — press Y to send it home". From the floating window, ⌃⌥←/→ switches which pane of that space is out and ⌃⌥↑/↓ moves to another space, while the main window stays where it is.
 
 ![herdr-stray](preview.png)
 
 ## What you see
 
 - **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Strayed".
-  - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "Strayed" (15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
+  - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "this panel has strayed" (lowercase on purpose; 15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
   - If the terminal ended: "The stray ended" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it.

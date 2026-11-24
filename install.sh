@@ -64,6 +64,6 @@ fi
 cat <<EOF
 
 Done. In Herdr, click a pane and press ⌘⇧O: it pops out into its own
-always-on-top window, and a "Strayed — press Y to send it home"
+always-on-top window, and a "this panel has strayed — press Y"
 placeholder keeps its spot. See README.md for every shortcut.
 EOF
