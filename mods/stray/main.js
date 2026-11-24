@@ -253,7 +253,8 @@ function fail(e) {
 }
 
 // A lamb (Japanese text art, traced into lamb.svg so its strokes land exactly
-// where the original font put them) that has wandered off outside a text fence.
+// where the original font put them, its "ﾒｪﾒｪ" swapped for a text "baa") that
+// has wandered off outside a text fence.
 // The SVG takes the text colour, so it follows the theme. Once the pane ended,
 // only the fence is left.
 const LAMB = { path: "mods/stray/lamb.svg", width: 333, height: 278, scale: 0.5 };
@@ -285,7 +286,18 @@ function strayArt(t, ended) {
     .gap(12)
     .items_end()
     .child(fence)
-    .child(ended ? div().w(w).h(h) : svg(LAMB.path).flex_none().w(w).h(h).text_color(t.muted));
+    .child(
+      ended
+        ? div().w(w).h(h)
+        : div()
+            .relative()
+            .flex_none()
+            .w(w)
+            .h(h)
+            .child(svg(LAMB.path).w(w).h(h).text_color(t.muted))
+            // Where the original's "ﾒｪﾒｪ" was, beside the mouth (in the SVG's own pixels).
+            .child(div().absolute().left(Math.round(261 * LAMB.scale)).top(Math.round(86 * LAMB.scale)).font_family(mono).text_size(12).text_color(t.muted).child("baa")),
+    );
 }
 
 // ------------------------------------------------------------------ the view
