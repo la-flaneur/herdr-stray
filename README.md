@@ -1,0 +1,99 @@
+# herdr-stray
+
+Let one pane stray from the herd. **herdr-stray** pops a single [Herdr](https://herdr.dev) pane out into its own small window that floats above every other app, so an agent can sit on top of your browser while you work. Its spot in Herdr keeps its size and waits for it: *"Popped out — press Y to pop back in."*
+
+Handy on a laptop screen: keep a coding agent floating in a corner while you check the frontend it's changing.
+
+<!-- ![herdr-stray](preview.png) -->
+
+## What you get
+
+- **⌘⇧O** on any pane pops it out into a floating window that stays on top of other apps and on every desktop.
+- The pane's spot in Herdr keeps exactly its size and shows a placeholder. Press **Y** there to pop it back in.
+- **Switch panes without leaving the window:** press **⌃⌥← / ⌃⌥→** (or ⌘⌥← / ⌘⌥→) to cycle through the panes of that tab. Or click the window's title bar and press ← / → as many times as you like.
+- Your other panes are never touched: no resizing, no garbled text.
+- The window remembers its size and position.
+
+## Requirements
+
+- macOS 13 or later, on Apple Silicon (as the Herdr desktop app requires)
+- The [Herdr desktop app](https://herdr.dev), opened at least once
+- Xcode Command Line Tools, to build the floating window: `xcode-select --install`
+
+## Install
+
+```sh
+git clone https://github.com/la-flaneur/herdr-stray.git
+cd herdr-stray
+./install.sh
+```
+
+The installer:
+
+1. copies the `stray` mod into Herdr (`~/.config/herdr-app/mods/stray`, or `$HERDR_APP_HOME/mods/stray`)
+2. binds **⌘⇧O** in Herdr's `keys.json`, but only if ⌘⇧O is free (your old file is kept as `keys.json.before-herdr-stray`)
+3. builds the floating window, `~/Applications/Herdr Stray.app`, from the Swift source in this repo (the first build downloads [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) and takes about a minute)
+4. runs `herdr-app check` on the mod.
+
+Herdr picks the mod up immediately: no restart needed. To update, `git pull` and run `./install.sh` again.
+
+If ⌘⇧O is already taken, the installer leaves it alone and tells you. Bind any key you like instead, in `~/.config/herdr-app/keys.json`:
+
+```json
+{ "global": { "ctrl-alt-p": "mod.open:stray" } }
+```
+
+## Use
+
+| Where | Key | Does |
+|---|---|---|
+| Herdr, on a pane | **⌘⇧O** | Pop it out |
+| Herdr, on the placeholder | **Y** (click it first) or **⌘⇧O** | Pop it back in |
+| Floating window, anywhere | **⌃⌥← / ⌃⌥→**, or **⌘⌥← / ⌘⌥→** | Show the previous / next pane of that tab |
+| Floating window, title bar clicked | **← / →** | Same, as many times as you like |
+| Floating window, title bar clicked | **Enter**, **Esc** or **↓** | Back to typing in the terminal |
+| Floating window | **⌘⇧O**, **Pop back in** button, or close it | Pop it back in |
+
+- **Drag the title bar** to move the window; drag its edges to resize it.
+- **One pane at a time:** popping out another pane sends the first one home.
+- **Ctrl+\\** inside the window detaches, which also pops the pane back in.
+- **If the window crashes or is force-quit,** the pane stays safe in Herdr's core: press Y on the placeholder to bring it back.
+
+## How it works
+
+Two pieces:
+
+- **The `stray` mod** (JavaScript, `mods/stray/main.js`): the Herdr side. On ⌘⇧O it moves the pane's terminal out of the layout (`terminal.park`), leaving a placeholder pane in exactly its spot. On pop back in, it puts the terminal back into that spot (`terminal.keep`). It also handles switching panes and keeps the window's label and theme up to date.
+- **Herdr Stray.app** (Swift, `mods/stray/app/`): the floating window. Herdr mods can't open real macOS windows, so this is a tiny separate app. It shows one terminal by running herdr-core's own `hc attach <terminal>` in a [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) view. Because it attaches to that one terminal only, the rest of Herdr is never resized.
+
+The two talk through two small files in `~/.config/herdr-app/mods/stray/.float/`:
+- `state.json` (mod → app): which terminal to show, its label and the theme
+- `cmd.json` (app → mod): next, previous, or pop back in.
+
+**What it runs:** `open` (to start the window app), `hc keep` and `hc attach`, and `/bin/sh -c "command -v hc"` (to find `hc`). It reads and writes only its own `.float` folder. No network access, beyond the one-time SwiftTerm download during the build.
+
+## Uninstall
+
+Pop any pane back in first, then:
+
+```sh
+./uninstall.sh
+```
+
+It removes the mod, its ⌘⇧O binding and `~/Applications/Herdr Stray.app`.
+
+## Troubleshooting
+
+- **Nothing happens on ⌘⇧O:**
+  - Click the pane first; the mod pops out the *focused* pane.
+  - Check that `keys.json` has `"cmd-shift-o": "mod.open:stray"`.
+  - Check that `herdr-app status` shows no errors.
+- **"Pop out" error toast mentioning `hc`:** herdr-core's CLI isn't on your PATH. It usually lives in `~/.local/bin`.
+- **The window doesn't appear:** run `./install.sh` again to rebuild `~/Applications/Herdr Stray.app`. Without it, the mod falls back to a window *inside* Herdr.
+
+## Credits
+
+- [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) by Miguel de Icaza (MIT) draws the terminal.
+- herdr-stray is a community mod, not affiliated with Herdr.
+
+MIT licensed. See [LICENSE](LICENSE).

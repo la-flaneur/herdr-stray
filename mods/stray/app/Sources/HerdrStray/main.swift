@@ -1,0 +1,462 @@
+// Herdr Stray: one always-on-top window showing a single Herdr terminal.
+//
+// Driven by the Herdr "stray" mod through two files in
+// ~/.config/herdr-app/mods/stray/.float/:
+//   state.json  written by the mod: which terminal to show, its label, theme.
+//               {"terminal": null} means "nothing popped out": the app quits.
+//   cmd.json    written here: {"cmd": "next" | "prev" | "in", "id": <unique>}.
+// The terminal itself is `hc attach <t>` (herdr-core's own viewer), so only
+// that one terminal is attached and the main Herdr window keeps the others.
+
+import AppKit
+import SwiftTerm
+
+let home = FileManager.default.homeDirectoryForCurrentUser.path
+// The mod passes its folder (`open --args <dir>`); this default is Herdr's usual home.
+let floatDir = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/") })
+  ?? home + "/.config/herdr-app/mods/stray/.float"
+let statePath = floatDir + "/state.json"
+let cmdPath = floatDir + "/cmd.json"
+
+struct FloatState: Decodable, Equatable {
+  var terminal: String?
+  var title: String?
+  var pos: Int?
+  var count: Int?
+  var status: String?
+  var theme: [String: String]?
+  var font: String?
+  var font_size: Double?
+  var hc: String?
+}
+
+func readState() -> FloatState? {
+  guard let data = FileManager.default.contents(atPath: statePath) else { return nil }
+  return try? JSONDecoder().decode(FloatState.self, from: data)
+}
+
+func sendCommand(_ cmd: String) {
+  let id = String(DispatchTime.now().uptimeNanoseconds)
+  let body = "{\"cmd\":\"\(cmd)\",\"id\":\"\(id)\"}\n"
+  try? FileManager.default.createDirectory(atPath: floatDir, withIntermediateDirectories: true)
+  try? body.write(toFile: cmdPath, atomically: true, encoding: .utf8)
+}
+
+func color(_ hex: String?, _ fallback: NSColor) -> NSColor {
+  guard var s = hex?.trimmingCharacters(in: .whitespaces), s.hasPrefix("#") else { return fallback }
+  s.removeFirst()
+  guard s.count == 6 || s.count == 8, let v = UInt64(s, radix: 16) else { return fallback }
+  let rgba = s.count == 6 ? (v << 8) | 0xff : v
+  return NSColor(srgbRed: CGFloat((rgba >> 24) & 0xff) / 255, green: CGFloat((rgba >> 16) & 0xff) / 255,
+                 blue: CGFloat((rgba >> 8) & 0xff) / 255, alpha: CGFloat(rgba & 0xff) / 255)
+}
+
+func termColor(_ c: NSColor) -> SwiftTerm.Color {
+  let s = c.usingColorSpace(.sRGB) ?? c
+  return SwiftTerm.Color(red: UInt16(s.redComponent * 65535), green: UInt16(s.greenComponent * 65535),
+                         blue: UInt16(s.blueComponent * 65535))
+}
+
+let hcPath: String = {
+  for p in [home + "/.local/bin/hc", "/opt/homebrew/bin/hc", "/usr/local/bin/hc"]
+  where FileManager.default.isExecutableFile(atPath: p) { return p }
+  return "/opt/homebrew/bin/hc"
+}()
+
+// MARK: - Header: drag to move, click then ← / → to switch panes
+
+final class HeaderButton: NSButton {
+  var onPress: () -> Void = {}
+  convenience init(_ title: String, bold: Bool = false, action: @escaping () -> Void) {
+    self.init(frame: .zero)
+    self.title = title
+    onPress = action
+    isBordered = false
+    bezelStyle = .inline
+    font = bold ? .systemFont(ofSize: 11, weight: .medium) : .systemFont(ofSize: 15, weight: .regular)
+    target = self
+    self.action = #selector(fire)
+    wantsLayer = true
+    layer?.cornerRadius = 5
+    translatesAutoresizingMaskIntoConstraints = false
+  }
+  @objc func fire() { onPress() }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class HeaderView: NSView {
+  var onKey: (NSEvent) -> Bool = { _ in false }
+  var focusColor = NSColor.systemPink
+  var borderColor = NSColor.separatorColor
+  var fill = NSColor.windowBackgroundColor { didSet { needsDisplay = true } }
+  var focused = false { didSet { needsDisplay = true } }
+
+  override var acceptsFirstResponder: Bool { true }
+  override func becomeFirstResponder() -> Bool { focused = true; return true }
+  override func resignFirstResponder() -> Bool { focused = false; return true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func mouseDown(with event: NSEvent) {
+    window?.makeFirstResponder(self)
+    window?.performDrag(with: event)
+  }
+  override func keyDown(with event: NSEvent) {
+    if !onKey(event) { super.keyDown(with: event) }
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    fill.setFill()
+    bounds.fill()
+    (focused ? focusColor : borderColor).setFill()
+    NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+  }
+}
+
+// MARK: - App
+
+final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, LocalProcessTerminalViewDelegate {
+  var window: NSWindow!
+  let header = HeaderView()
+  let dot = NSView()
+  let label = NSTextField(labelWithString: "")
+  let posLabel = NSTextField(labelWithString: "")
+  let hint = NSTextField(labelWithString: "← →")
+  var prevButton: HeaderButton!
+  var nextButton: HeaderButton!
+  var backButton: HeaderButton!
+  var termView: LocalProcessTerminalView?
+  var shown: FloatState?
+  var attached: String?
+  var quitting = false
+  var watcher: DispatchSourceFileSystemObject?
+  var lastStateDate: Date?
+  /// Saving starts only once the remembered frame is back, so setup never overwrites it.
+  var frameRestored = false
+  var attachedAt = Date.distantPast
+  var retried = false
+  let frameKey = "windowFrame"
+
+  func applicationDidFinishLaunching(_ note: Notification) {
+    guard let state = readState(), state.terminal != nil else { return quit() }
+    buildMenu()
+    buildWindow()
+    apply(state)
+    restoreFrame()
+    watch()
+    // Shown without taking focus from Herdr; clicking it gives it the keyboard.
+    window.orderFrontRegardless()
+  }
+
+  // ⌘C / ⌘V / ⌘A reach the terminal through the menu's key equivalents.
+  func buildMenu() {
+    let main = NSMenu()
+    let appItem = NSMenuItem()
+    let appMenu = NSMenu()
+    appMenu.addItem(withTitle: "Pop back in", action: #selector(popBackIn), keyEquivalent: "q")
+    appItem.submenu = appMenu
+    main.addItem(appItem)
+    let editItem = NSMenuItem()
+    let edit = NSMenu(title: "Edit")
+    edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = edit
+    main.addItem(editItem)
+    NSApp.mainMenu = main
+  }
+
+  func buildWindow() {
+    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 360),
+                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                      backing: .buffered, defer: false)
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    window.isReleasedWhenClosed = false
+    window.level = .floating
+    window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    window.minSize = NSSize(width: 260, height: 140)
+    window.delegate = self
+
+    let content = NSView()
+    content.wantsLayer = true
+    window.contentView = content
+
+    header.translatesAutoresizingMaskIntoConstraints = false
+    header.onKey = { [weak self] e in self?.headerKey(e) ?? false }
+    content.addSubview(header)
+
+    prevButton = HeaderButton("‹") { sendCommand("prev") }
+    nextButton = HeaderButton("›") { sendCommand("next") }
+    backButton = HeaderButton("Pop back in", bold: true) { [weak self] in self?.popBackIn() }
+    dot.wantsLayer = true
+    dot.layer?.cornerRadius = 3.5
+    dot.translatesAutoresizingMaskIntoConstraints = false
+    for l in [label, posLabel, hint] {
+      l.translatesAutoresizingMaskIntoConstraints = false
+      l.lineBreakMode = .byTruncatingTail
+      l.font = .systemFont(ofSize: 12)
+    }
+    posLabel.font = .systemFont(ofSize: 11)
+    hint.font = .systemFont(ofSize: 10)
+    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    for v in [prevButton!, dot, label, posLabel, hint, nextButton!, backButton!] as [NSView] { header.addSubview(v) }
+
+    NSLayoutConstraint.activate([
+      header.topAnchor.constraint(equalTo: content.topAnchor),
+      header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+      header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+      header.heightAnchor.constraint(equalToConstant: 30),
+      prevButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 74),
+      prevButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      prevButton.widthAnchor.constraint(equalToConstant: 20),
+      dot.leadingAnchor.constraint(equalTo: prevButton.trailingAnchor, constant: 6),
+      dot.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      dot.widthAnchor.constraint(equalToConstant: 7),
+      dot.heightAnchor.constraint(equalToConstant: 7),
+      label.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
+      label.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      posLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+      posLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      hint.leadingAnchor.constraint(equalTo: posLabel.trailingAnchor, constant: 6),
+      hint.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      hint.trailingAnchor.constraint(lessThanOrEqualTo: nextButton.leadingAnchor, constant: -4),
+      nextButton.trailingAnchor.constraint(equalTo: backButton.leadingAnchor, constant: -6),
+      nextButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      nextButton.widthAnchor.constraint(equalToConstant: 20),
+      backButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
+      backButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      backButton.heightAnchor.constraint(equalToConstant: 20),
+      backButton.widthAnchor.constraint(equalToConstant: 84),
+    ])
+
+    // ⌃⌥← / ⌃⌥→ (or ⌘⌥← / ⌘⌥→) switch panes and ⌘⇧O pops back in, from anywhere in the
+    // window, even while the terminal has the keyboard. Plain ⌥← / ⌥→ stay word jumps in the
+    // terminal, and ⌃← / ⌃→ belong to macOS Spaces.
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+      guard let self else { return e }
+      let mods = e.modifierFlags.intersection([.command, .option, .shift, .control])
+      let switching = mods == [.control, .option] || mods == [.command, .option]
+      if switching && e.keyCode == 123 { sendCommand("prev"); return nil }
+      if switching && e.keyCode == 124 { sendCommand("next"); return nil }
+      if mods == [.command, .shift] && e.charactersIgnoringModifiers?.lowercased() == "o" { self.popBackIn(); return nil }
+      return e
+    }
+  }
+
+  func headerKey(_ e: NSEvent) -> Bool {
+    switch e.keyCode {
+    case 123: sendCommand("prev")
+    case 124: sendCommand("next")
+    case 36, 53, 125: if let t = termView { window.makeFirstResponder(t) }  // return, esc, down
+    default: return false
+    }
+    return true
+  }
+
+  @objc func popBackIn() { sendCommand("in") }
+
+  // MARK: state
+
+  func apply(_ state: FloatState) {
+    guard let terminal = state.terminal else { return quit() }
+    let t = state.theme ?? [:]
+    let bg = color(t["background"], .black)
+    let fg = color(t["foreground"], .white)
+    let chrome = color(t["chrome"], bg)
+    let muted = color(t["muted"], .secondaryLabelColor)
+    let dim = color(t["dim"], .tertiaryLabelColor)
+    let accent = color(t["accent"], .systemPink)
+    let raised = color(t["raised"], chrome)
+
+    window.backgroundColor = bg
+    window.appearance = NSAppearance(named: .darkAqua)
+    header.fill = chrome
+    header.focusColor = accent
+    header.borderColor = color(t["border"], .separatorColor)
+    label.stringValue = state.title ?? terminal
+    label.textColor = fg
+    if let p = state.pos, let c = state.count, c > 1 { posLabel.stringValue = "\(p)/\(c)" } else { posLabel.stringValue = "" }
+    posLabel.textColor = dim
+    hint.textColor = accent
+    hint.isHidden = !header.focused
+    dot.layer?.backgroundColor = color(state.status.flatMap { t[$0] }, dim).cgColor
+    for b in [prevButton!, nextButton!] { b.contentTintColor = muted; b.attributedTitle = NSAttributedString(string: b.title, attributes: [.foregroundColor: muted, .font: b.font!]) }
+    backButton.layer?.backgroundColor = raised.cgColor
+    backButton.attributedTitle = NSAttributedString(string: "Pop back in", attributes: [.foregroundColor: fg, .font: backButton.font!])
+    window.title = state.title ?? terminal
+
+    if attached != terminal { attach(terminal, state: state) }
+    else if let v = termView { style(v, state) }
+    shown = state
+  }
+
+  func style(_ v: LocalProcessTerminalView, _ state: FloatState) {
+    let t = state.theme ?? [:]
+    let bg = color(t["background"], .black)
+    let fg = color(t["foreground"], .white)
+    v.nativeBackgroundColor = bg
+    v.nativeForegroundColor = fg
+    v.caretColor = color(t["cursor"] ?? t["accent"], fg)
+    let ansi = (0..<16).compactMap { t["ansi\($0)"] }
+    if ansi.count == 16 { v.installColors(ansi.map { termColor(color($0, fg)) }) }
+    let size = CGFloat(state.font_size ?? 13)
+    v.font = state.font.flatMap { NSFont(name: $0, size: size) }
+      ?? NSFont(name: "SFMono-Regular", size: size)
+      ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+  }
+
+  /// A fresh terminal view per terminal: the old `hc attach` is stopped first.
+  func attach(_ terminal: String, state: FloatState) {
+    let hadFocus = termView.map { window.firstResponder === $0 } ?? false
+    let headerHadFocus = window.firstResponder === header
+    if let old = termView {
+      old.processDelegate = nil
+      old.terminate()
+      old.removeFromSuperview()
+    }
+    let v = LocalProcessTerminalView(frame: .zero)
+    v.translatesAutoresizingMaskIntoConstraints = false
+    v.processDelegate = self
+    v.optionAsMetaKey = true
+    // Its natural size (80×25 cells) must never resize the window: the window decides.
+    for axis in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+      v.setContentHuggingPriority(.init(1), for: axis)
+      v.setContentCompressionResistancePriority(.init(1), for: axis)
+    }
+    style(v, state)
+    window.contentView!.addSubview(v)
+    NSLayoutConstraint.activate([
+      v.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+      v.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 6),
+      v.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -2),
+      v.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor, constant: -4),
+    ])
+    window.contentView!.layoutSubtreeIfNeeded()
+    if attached != terminal { retried = false }
+    termView = v
+    attached = terminal
+    attachedAt = Date()
+
+    var env = ProcessInfo.processInfo.environment
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
+    let hc = state.hc.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil } ?? hcPath
+    v.startProcess(executable: hc, args: ["attach", terminal], environment: env.map { "\($0)=\($1)" }, execName: "hc")
+    // Keep the keyboard where it was: on the bar, ← / → can be pressed again and again.
+    if headerHadFocus { window.makeFirstResponder(header) }
+    else if hadFocus || window.isKeyWindow { window.makeFirstResponder(v) }
+  }
+
+  /// Watches the folder (state.json is replaced, not edited) plus a slow poll as a backstop.
+  func watch() {
+    let fd = open(floatDir, O_EVTONLY)
+    if fd >= 0 {
+      let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+      src.setEventHandler { [weak self] in self?.reload() }
+      src.setCancelHandler { close(fd) }
+      src.resume()
+      watcher = src
+    }
+    Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.reload() }  // scheduled on the main run loop
+    }
+  }
+
+  func reload() {
+    let date = (try? FileManager.default.attributesOfItem(atPath: statePath))?[.modificationDate] as? Date
+    if date == nil { return quit() }
+    guard date != lastStateDate else { return }
+    // A half-written file fails to decode: try again shortly.
+    guard let state = readState() else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.reload() }
+      return
+    }
+    lastStateDate = date
+    if state != shown { apply(state) }
+  }
+
+  func quit() {
+    if quitting { return }
+    quitting = true
+    saveFrame()
+    UserDefaults.standard.synchronize()
+    termView?.processDelegate = nil
+    termView?.terminate()
+    NSApp.terminate(nil)
+  }
+
+  // MARK: window / app
+
+  /// Where and how big the window was last time (moved or resized), kept on screen.
+  func restoreFrame() {
+    let visible = NSScreen.screens.map(\.visibleFrame)
+    if let s = UserDefaults.standard.string(forKey: frameKey) {
+      let r = NSRectFromString(s)
+      if r.width >= window.minSize.width, r.height >= window.minSize.height,
+         visible.contains(where: { $0.intersects(r) }) {
+        window.setFrame(r, display: true)
+        frameRestored = true
+        return
+      }
+    }
+    if let screen = NSScreen.main?.visibleFrame {
+      window.setFrame(NSRect(x: screen.maxX - 520 - 16, y: screen.minY + 16, width: 520, height: 360), display: true)
+    }
+    frameRestored = true
+  }
+
+  func saveFrame() {
+    guard frameRestored, window.isVisible else { return }
+    UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey)
+  }
+
+  func windowDidMove(_ notification: Notification) { saveFrame() }
+  func windowDidResize(_ notification: Notification) { saveFrame() }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    popBackIn()
+    return false
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) { hint.isHidden = !header.focused }
+  func windowDidUpdate(_ notification: Notification) {
+    if hint.isHidden == header.focused { hint.isHidden = !header.focused }
+  }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if quitting { return .terminateNow }
+    popBackIn()  // the mod answers with {"terminal": null}, which quits for real
+    return .terminateCancel
+  }
+
+  // MARK: LocalProcessTerminalViewDelegate
+
+  func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+  func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
+  func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+  func processTerminated(source: TerminalView, exitCode: Int32?) {
+    // ctrl+\ detached, or the program ended: hand it back to Herdr. An attach that ends
+    // within two seconds (e.g. a previous viewer still letting go) gets one more try first.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.quitting, source === self.termView else { return }
+      if !self.retried, Date().timeIntervalSince(self.attachedAt) < 2, let t = self.attached, let st = self.shown {
+        self.retried = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+          guard let self, !self.quitting, self.attached == t else { return }
+          self.attached = nil
+          self.attach(t, state: st)
+          self.retried = true  // attach() resets it for a new terminal; this is the same one
+        }
+        return
+      }
+      self.popBackIn()
+    }
+  }
+}
+
+MainActor.assumeIsolated {
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  let controller = FloatController()
+  app.delegate = controller
+  withExtendedLifetime(controller) { app.run() }
+}

@@ -1,0 +1,5 @@
+.build/
+.float/
+.swiftpm/
+*.app/
+.DS_Store
