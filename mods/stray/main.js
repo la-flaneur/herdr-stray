@@ -252,26 +252,54 @@ function fail(e) {
   notify({ title: "Stray", body: String(e?.message ?? e), level: "error" });
 }
 
-// A little fence with the sheep wandering off outside it (the sheep is gone once the pane ended).
-const FENCE = [" |  |  |  | ", "-+--+--+--+-", " |  |  |  | ", "-+--+--+--+-", " |  |  |  | "];
-const SHEEP = ["            ", "   .@@@@@.  ", "  @@@@@@@@'o>", "   '||' '||'", "            "];
-const GRASS = " ,,  ,  ,,  ,    ,,  ,   ,, ";
+// A pixel-art fence with a sheep wandering off outside it (once the pane ended, only
+// the fence is left). One character per pixel; runs of one colour become one div.
+const SHEEP = [
+  "..........WWW.WWW.WWW......",
+  "........WWWWWWWWWWWWWWWW...",
+  "..WW.WWWWWWWWWWWWWWWWWWWW..",
+  ".WWWWWWWWWWWWWWWWWWWWWWWWW.",
+  ".WFFFFFWWWWWWWWWWWWWWWWWWWW",
+  "LFFFFFFFLWWWWWWWWWWWWWWWWWW",
+  "LFEeFEeFLWWWWWWWWWWWWWWWWW.",
+  ".FeeFeeFWWWWWWWWWWWWWWWWWWW",
+  ".FPFFFPFWWWWWWWWWWWWWWWWWWw",
+  "..FFFFFwWWWWWWWWWWWWWWWWWw.",
+  "...FFF.wwWWWWWWWWWWWWWWww..",
+  ".........wwwwwwwwwwwwwww...",
+  "..........LL.......LL......",
+  "..........LL.......LL......",
+];
+const SHEEP_COLORS = { W: "#f4f1ea", w: "#cbc8c0", F: "#3d3a3d", L: "#4d4a4d", E: "#ffffff", e: "#0d0d0d", P: "#f28c9e" };
+const PIXEL = 5;
+
+function pastureRows(ended) {
+  const top = 2;
+  const rows = [];
+  for (let i = 0; i < SHEEP.length + top; i++) {
+    const fence = i === 3 || i === 9 ? "############" : ".#....#....#";
+    const sheep = i < top || ended ? ".".repeat(SHEEP[0].length) : SHEEP[i - top];
+    rows.push(fence + "......" + sheep);
+  }
+  rows.push([...rows[0]].map((_, i) => (i % 5 === 0 || i % 5 === 2) && i % 3 ? "g" : ".").join(""));
+  return rows;
+}
 
 function strayArt(t, ended) {
-  const mono = String(settings().font_family ?? "monospace");
-  const line = (fence, sheep) =>
-    h_flex()
-      .child(div().text_color(t.dim).child(fence))
-      .child(div().w(14 * 8 / 12 * 2))
-      .child(div().text_color(t.muted).child(ended ? "" : sheep));
-  return v_flex()
-    .mb(6)
-    .font_family(mono)
-    .text_size(12)
-    .line_height("15px")
-    .whitespace_nowrap()
-    .children(FENCE.map((f, i) => line(f, SHEEP[i])))
-    .child(div().text_color(t.dim).opacity(0.6).child(GRASS));
+  const colors = { ...SHEEP_COLORS, "#": t.dim, g: "#5f8a5c" };
+  const row = (line) => {
+    const runs = [];
+    for (let i = 0; i < line.length; ) {
+      let j = i;
+      while (j < line.length && line[j] === line[i]) j++;
+      const c = colors[line[i]];
+      const run = div().flex_none().w((j - i) * PIXEL).h(PIXEL);
+      runs.push(c ? run.bg(c) : run);
+      i = j;
+    }
+    return h_flex().h(PIXEL).children(runs);
+  };
+  return v_flex().mb(10).children(pastureRows(ended).map(row));
 }
 
 // ------------------------------------------------------------------ the view
