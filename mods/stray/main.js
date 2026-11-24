@@ -14,7 +14,7 @@
 //
 // State is shared("stray"): { terminal, slot, tab, overlay, float }. One pane at a time.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
 import {
@@ -252,44 +252,40 @@ function fail(e) {
   notify({ title: "Stray", body: String(e?.message ?? e), level: "error" });
 }
 
-// A text-art lamb that has wandered off outside its fence (once the pane ended,
-// only the fence is left). Columns 0-12 are the fence; the last line is grass.
-const PASTURE = [
-  "                                     ,/       ",
-  "                             _.-~~-.//        ",
-  " |    |    |         /~\\   ,'        `.       ",
-  "-+----+----+-       ( \\ \\ /     .      \\      ",
-  " |    |    |         \\ \\ Y            -,)  baa",
-  " |    |    |          `-'\\           _/       ",
-  " |    |    |    _,.-~~~~-'`.       ,'         ",
-  "-+----+----+-  <             \\     |          ",
-  " |    |    |    `.            )    |          ",
-  " |    |    |      ) ),~~~~~~~~(  ) )          ",
-  " |    |    |      U U         U  U            ",
-  "''',,'''',,'''',,'''',,'''',,'''',,'''',,''   ",
+// A lamb (Japanese text art, traced into lamb.svg so its strokes land exactly
+// where the original font put them) that has wandered off outside a text fence.
+// The SVG takes the text colour, so it follows the theme. Once the pane ended,
+// only the fence is left.
+const LAMB = { path: "mods/stray/lamb.svg", width: 333, height: 278, scale: 0.75 };
+const FENCE = [
+  " |    |    | ",
+  "-+----+----+-",
+  " |    |    | ",
+  " |    |    | ",
+  " |    |    | ",
+  "-+----+----+-",
+  " |    |    | ",
+  " |    |    | ",
+  "'',,'''',,'''",
 ];
-const FENCE_COLS = 13;
 
 function strayArt(t, ended) {
   const mono = String(settings().font_family ?? "monospace");
-  const last = PASTURE.length - 1;
-  const line = (text, i) => {
-    if (i === last) return div().text_color("#5f8a5c").child(text);
-    const fence = text.slice(0, FENCE_COLS), rest = text.slice(FENCE_COLS);
-    const baa = rest.indexOf("baa");
-    const lamb = baa < 0 ? rest : rest.slice(0, baa);
-    return h_flex()
-      .child(div().text_color(t.dim).child(fence))
-      .child(div().text_color(t.muted).child(ended ? " ".repeat(lamb.length) : lamb))
-      .when(baa >= 0 && !ended, (el) => el.child(div().text_color(t.dim).child(rest.slice(baa))));
-  };
-  return v_flex()
-    .mb(10)
+  const fence = v_flex()
+    .flex_none()
     .font_family(mono)
     .text_size(10)
     .line_height("11px")
     .whitespace_nowrap()
-    .children(PASTURE.map(line));
+    .text_color(t.dim)
+    .children(FENCE.map((l) => div().child(l)));
+  const w = Math.round(LAMB.width * LAMB.scale), h = Math.round(LAMB.height * LAMB.scale);
+  return h_flex()
+    .mb(10)
+    .gap(18)
+    .items_end()
+    .child(fence)
+    .child(ended ? div().w(w).h(h) : svg(LAMB.path).flex_none().w(w).h(h).text_color(t.muted));
 }
 
 // ------------------------------------------------------------------ the view
