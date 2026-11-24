@@ -202,6 +202,28 @@ function fail(e) {
   notify({ title: "Stray", body: String(e?.message ?? e), level: "error" });
 }
 
+// A little fence with the sheep wandering off outside it (the sheep is gone once the pane ended).
+const FENCE = [" |  |  |  | ", "-+--+--+--+-", " |  |  |  | ", "-+--+--+--+-", " |  |  |  | "];
+const SHEEP = ["            ", "   .@@@@@.  ", "  @@@@@@@@'o>", "   '||' '||'", "            "];
+const GRASS = " ,,  ,  ,,  ,    ,,  ,   ,, ";
+
+function strayArt(t, ended) {
+  const mono = String(settings().font_family ?? "monospace");
+  const line = (fence, sheep) =>
+    h_flex()
+      .child(div().text_color(t.dim).child(fence))
+      .child(div().w(14 * 8 / 12 * 2))
+      .child(div().text_color(t.muted).child(ended ? "" : sheep));
+  return v_flex()
+    .mb(6)
+    .font_family(mono)
+    .text_size(12)
+    .line_height("15px")
+    .whitespace_nowrap()
+    .children(FENCE.map((f, i) => line(f, SHEEP[i])))
+    .child(div().text_color(t.dim).opacity(0.6).child(GRASS));
+}
+
 // ------------------------------------------------------------------ the view
 
 export default class Stray extends View {
@@ -334,6 +356,7 @@ export default class Stray extends View {
       .gap(8)
       .bg(t.canvas)
       .text_size(13)
+      .child(strayArt(t, ended))
       .child(div().text_size(15).font_semibold().text_color(t.foreground).child(ended ? "The stray ended" : "Strayed"))
       .child(div().text_color(t.muted).child(`${name} · ${address}`))
       .child(
