@@ -1,15 +1,15 @@
 # herdr-stray
 
-Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "this panel has strayed — press Y to send it home". From the floating window, ⌃⌥←/→ switches which pane of that space is out and ⌃⌥↑/↓ moves to another space, while the main window stays where it is.
+Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "this pane is out grazing — press Y to send it home". From the floating window, ⌃⌥←/→ switches which pane of that space is out and ⌃⌥↑/↓ moves to another space, while the main window stays where it is.
 
 ![herdr-stray](preview.png)
 
 ## What you see
 
-- **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Strayed".
-  - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "this panel has strayed" (lowercase on purpose; 15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
+- **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Out grazing".
+  - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "this pane is out grazing" (lowercase on purpose; 15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
-  - If the terminal ended: "The stray ended" and "clear this spot".
+  - If the terminal ended: "this pane is done grazing" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it.
   - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds the space name with "⌄" (11px, `muted`, clickable: next space, at most 110px), "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "Send home" button (`raised`, 84×20).
   - **Bottom border:** 1px, `border`, or `accent` while the bar has the keyboard (then also an `accent` "← → panes  ↑ ↓ spaces" hint).
@@ -38,7 +38,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - `ctl`: an invisible 2×2px `kind: "window"` overlay (key `stray-window`, `keep: true`) that takes the app's commands while a pane is out.
   - `bar`: only when the app isn't installed; an in-app window fallback with the same title bar.
 - **Pop out:**
-  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to "Strayed".
+  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to "Out grazing".
   2. `pane.swap {pane: slot, target: pane}`, so the slot comes first.
   3. `terminal.park {terminal}`, then `hc keep <t>` (park turns keep off).
   4. Write `.float/state.json`, then `open -g -a "~/Applications/Herdr Stray.app" --args <.float dir>`.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Removes herdr-stray: the mod, its ⌘⇧O shortcut and ~/Applications/Herdr Stray.app.
-# Send any strayed pane home first (Y on the placeholder), so it returns to its spot.
+# Send any pane that's out grazing home first (Y on the placeholder), so it returns to its spot.
 set -eu
 
 HERDR_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
@@ -9,8 +9,8 @@ ACTION="mod.open:stray"
 STATE="$HERDR_HOME/mods/stray/.float/state.json"
 
 if [ -f "$STATE" ] && grep -q '"terminal":"' "$STATE" && [ "${1:-}" != "--force" ]; then
-  echo "A pane is still strayed. Send it home first (click the \"Strayed\" placeholder, press Y),"
-  echo "then run this again. Or run with --force: the strayed terminal keeps running,"
+  echo "A pane is still out grazing. Send it home first (click its placeholder, press Y),"
+  echo "then run this again. Or run with --force: that terminal keeps running,"
   echo "and you get it back with:  herdr-app do terminal.keep --terminal <address from hc ls>"
   exit 1
 fi
