@@ -1,31 +1,31 @@
 # herdr-stray
 
-Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "this pane is out grazing — press Y to send it home". From the floating window, ⌃⌥←/→ switches which pane of that space is out and ⌃⌥↑/↓ moves to another space, while the main window stays where it is.
+Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "this pane is out grazing — press Y to put it back". From the floating window, ⌃⌥←/→ switches which pane of that space is out and ⌃⌥↑/↓ moves to another space, while the main window stays where it is.
 
 ![herdr-stray](preview.png)
 
 ## What you see
 
 - **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Strayed".
-  - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "this pane is out grazing" (lowercase on purpose; 15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
+  - Its card background is `canvas`. Centered on it, first the art (`mods/stray/pasture.svg`, drawn at 156×97 and tinted `muted`): on the left a fence as tall as the lamb, three outlined posts with pointed tops and two outlined planks, drawn in broken one-pixel strokes like text-art lines; on the right a Japanese text-art lamb, traced from the original so every stroke sits where the original font put it; grass marks run under both. Once the terminal ended, `fence.svg` shows the fence and grass alone. Then "this pane is out grazing" (lowercase on purpose; 15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "put back" (12px).
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
   - If the terminal ended: "this pane is done grazing" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it.
-  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds the space name with "⌄" (11px, `muted`, clickable: next space, at most 110px), "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "Send home" button (`raised`, 84×20).
+  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds the space name with "⌄" (11px, `muted`, clickable: next space, at most 110px), "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "Put back" button (`raised`, 84×20).
   - **Bottom border:** 1px, `border`, or `accent` while the bar has the keyboard (then also an `accent` "← → panes  ↑ ↓ spaces" hint).
   - **Terminal:** below the bar, in the Herdr theme's background, foreground and 16 ANSI colours. It uses the layout's terminal font if installed system-wide, else SF Mono.
 
 ## How it behaves
 
-- **⌘⇧O** (`mod.open:stray`) on a terminal pane pops it out. On the placeholder, or with nothing popped out and no terminal focused, it sends the stray home. One pane at a time: popping out another sends the first home.
-- **Y** on the placeholder (after clicking it) or its button sends it home. The terminal returns to exactly the placeholder's spot and size, and gets the keyboard.
+- **⌘⇧O** (`mod.open:stray`) on a terminal pane pops it out. On the placeholder, or with nothing popped out and no terminal focused, it puts the pane back. One pane at a time: popping out another puts the first back.
+- **Y** on the placeholder (after clicking it) or its button puts it back. The terminal returns to exactly the placeholder's spot and size, and gets the keyboard.
 - **In the floating window:**
-  - ⌃⌥←/→ or ⌘⌥←/→ switch to the previous/next terminal pane of the placeholder's space: its tabs in order, each in layout order, wrapping. The old one goes home; the new one's spot becomes the placeholder.
+  - ⌃⌥←/→ or ⌘⌥←/→ switch to the previous/next terminal pane of the placeholder's space: its tabs in order, each in layout order, wrapping. The old one goes back; the new one's spot becomes the placeholder.
   - ⌃⌥↑/↓ or ⌘⌥↑/↓ (or clicking the space name) move to the previous/next space that has a terminal, showing the first terminal of that space's shown tab.
   - Clicking the title bar gives it the keyboard; then plain ←/→ and ↑/↓ switch repeatedly and the bar keeps the keyboard across switches. Enter/Esc return the keyboard to the terminal.
-  - The main window never moves: bringing a terminal home has to focus its placeholder (which shows that space), so each switch notes the shown space, tab and focused pane first and selects them again after.
+  - The main window never moves: putting a terminal back has to focus its placeholder (which shows that space), so each switch notes the shown space, tab and focused pane first and selects them again after.
   - Dragging the bar moves the window.
-  - ⌘⇧O, "Send home", the close button, Ctrl+\ (detach) or the program ending all send it home.
+  - ⌘⇧O, "Put back", the close button, Ctrl+\ (detach) or the program ending all put it back.
 - **Agent status:** the dot and label follow it within 1.5s. The theme follows Herdr's theme too.
 - **Window frame:** the window is always on top (`NSWindow.Level.floating`) and on every Space. Its frame is saved on every move/resize and restored on the next pop-out, if it's still on a screen.
 - **Other panes are never resized:** the window attaches to the one terminal only.
@@ -43,7 +43,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   3. `terminal.park {terminal}`, then `hc keep <t>` (park turns keep off).
   4. Write `.float/state.json`, then `open -g -a "~/Applications/Herdr Stray.app" --args <.float dir>`.
   5. Open `ctl`.
-- **Send home:**
+- **Put back:**
   1. Write `{"terminal": null}` (the app quits).
   2. `pane.focus {slot}`, then `terminal.keep {terminal, place: "right"}`; wait for the pane in `panes()`.
   3. `pane.swap {pane: back, target: slot}`, then `pane.close {slot}`, then `pane.focus {back}`.
@@ -75,6 +75,6 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 - ⌘⇧O on a pane: a floating window shows that terminal above other apps (window layer 3). The placeholder fills exactly the pane's old spot and size, and no other pane changes size or garbles.
 - Y on the placeholder: the terminal returns to the same spot and width, and the floating window quits.
 - ⌃⌥→ in the window shows the next pane of the space ("3/4"); the previous one is back in its own spot. ⌃⌥↓ shows a pane of the next space. While doing either from another space, the main window's shown space and focused pane don't change.
-- Resize the window, send it home, let it stray again: same size and position.
+- Resize the window, put it back, pop it out again: same size and position.
 - Force-quitting the app and reopening it keeps the pane popped out and re-attached.
 - `herdr-app check mods/stray` passes.

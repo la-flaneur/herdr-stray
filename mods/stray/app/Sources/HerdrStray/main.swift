@@ -169,7 +169,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     let main = NSMenu()
     let appItem = NSMenuItem()
     let appMenu = NSMenu()
-    appMenu.addItem(withTitle: "Send home", action: #selector(popBackIn), keyEquivalent: "q")
+    appMenu.addItem(withTitle: "Put back", action: #selector(popBackIn), keyEquivalent: "q")
     appItem.submenu = appMenu
     main.addItem(appItem)
     let editItem = NSMenuItem()
@@ -210,7 +210,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     spaceButton.lineBreakMode = .byTruncatingTail
     spaceButton.translatesAutoresizingMaskIntoConstraints = false
     spaceButton.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
-    backButton = HeaderButton("Send home", bold: true) { [weak self] in self?.popBackIn() }
+    backButton = HeaderButton("Put back", bold: true) { [weak self] in self?.popBackIn() }
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3.5
     dot.translatesAutoresizingMaskIntoConstraints = false
@@ -257,7 +257,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     ])
 
     // ⌃⌥← / ⌃⌥→ (or ⌘⌥← / ⌘⌥→) switch panes, ⌃⌥↑ / ⌃⌥↓ switch Herdr spaces and ⌘⇧O
-    // sends the stray home, from anywhere in the window, even while the terminal has the
+    // puts the pane back, from anywhere in the window, even while the terminal has the
     // keyboard. Plain ⌥← / ⌥→ stay word jumps in the terminal; ⌃ + arrows belong to macOS.
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
       guard let self else { return e }
@@ -316,7 +316,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     dot.layer?.backgroundColor = color(state.status.flatMap { t[$0] }, dim).cgColor
     for b in [prevButton!, nextButton!] { b.contentTintColor = muted; b.attributedTitle = NSAttributedString(string: b.title, attributes: [.foregroundColor: muted, .font: b.font!]) }
     backButton.layer?.backgroundColor = raised.cgColor
-    backButton.attributedTitle = NSAttributedString(string: "Send home", attributes: [.foregroundColor: fg, .font: backButton.font!])
+    backButton.attributedTitle = NSAttributedString(string: "Put back", attributes: [.foregroundColor: fg, .font: backButton.font!])
     window.title = state.title ?? terminal
 
     if attached != terminal { attach(terminal, state: state) }

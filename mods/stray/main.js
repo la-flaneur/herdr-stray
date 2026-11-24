@@ -4,7 +4,7 @@
 //   (none)  opened by ⌘⇧O (keys.json "mod.open:stray"): pops the focused pane
 //           out, or pops it back in when pressed on the placeholder.
 //   "slot"  the placeholder pane left where the terminal was, same size:
-//           "this pane is out grazing — press Y to send it home".
+//           "this pane is out grazing — press Y to put it back".
 //   "ctl"   invisible: while a pane is out in the Herdr Stray app (its own
 //           always-on-top macOS window, ~/Applications/Herdr Stray.app), takes
 //           that app's commands (next / prev / space-next / space-prev / in) from .float/cmd.json and
@@ -425,7 +425,7 @@ export default class Stray extends View {
               .font_semibold()
               .child("Y"),
           )
-          .child(this.busy ? "Sending home…" : ended ? "clear this spot" : "send home"),
+          .child(this.busy ? "Putting back…" : ended ? "clear this spot" : "put back"),
       )
       .child(div().text_size(11).text_color(t.dim).child(this.handle.is_focused() ? "" : "click here first, then press Y"));
   }
@@ -493,6 +493,6 @@ export default class Stray extends View {
           .when(focusedBar && !this.busy, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("← → panes  ↑ ↓ spaces"))),
       )
       .child(button("popout-next", "›", (cx) => this.act(cx, (cx) => cycle(cx, 1))))
-      .child(button("popout-back", "Send home", (cx) => this.act(cx, (cx) => popIn(cx)), true));
+      .child(button("popout-back", "Put back", (cx) => this.act(cx, (cx) => popIn(cx)), true));
   }
 }

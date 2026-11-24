@@ -1,6 +1,6 @@
 # herdr-stray
 
-Let one pane stray from the herd. **herdr-stray** pops a single [Herdr](https://herdr.dev) pane out into its own small window that floats above every other app, so an agent can sit on top of your browser while you work. Its spot in Herdr keeps its size and waits for it: *"this pane is out grazing — press Y to send it home."*
+Let one pane stray from the herd. **herdr-stray** pops a single [Herdr](https://herdr.dev) pane out into its own small window that floats above every other app, so an agent can sit on top of your browser while you work. Its spot in Herdr keeps its size and waits for it: *"this pane is out grazing — press Y to put it back."*
 
 Handy on a laptop screen: keep a coding agent floating in a corner while you check the frontend it's changing.
 
@@ -9,7 +9,7 @@ Handy on a laptop screen: keep a coding agent floating in a corner while you che
 ## What you get
 
 - **⌘⇧O** on any pane pops it out into a floating window that stays on top of other apps and on every desktop.
-- The pane's spot in Herdr keeps exactly its size and shows a placeholder. Press **Y** there to send it home.
+- The pane's spot in Herdr keeps exactly its size and shows a placeholder. Press **Y** there to put it back.
 - **Switch panes without leaving the window:** press **⌃⌥← / ⌃⌥→** (or ⌘⌥← / ⌘⌥→) to cycle through the panes of that space, and **⌃⌥↑ / ⌃⌥↓** to move to another space. Or click the window's title bar and use plain arrows as many times as you like.
 - **Your main Herdr window stays put** while you switch: it keeps showing whatever space and pane you were on.
 - Your other panes are never touched: no resizing, no garbled text.
@@ -49,34 +49,34 @@ If ⌘⇧O is already taken, the installer leaves it alone and tells you. Bind a
 | Where | Key | Does |
 |---|---|---|
 | Herdr, on a pane | **⌘⇧O** | Pop it out |
-| Herdr, on the placeholder | **Y** (click it first) or **⌘⇧O** | Send it home |
+| Herdr, on the placeholder | **Y** (click it first) or **⌘⇧O** | Put it back |
 | Floating window, anywhere | **⌃⌥← / ⌃⌥→**, or **⌘⌥← / ⌘⌥→** | Show the previous / next pane of that space (all its tabs) |
 | Floating window, anywhere | **⌃⌥↑ / ⌃⌥↓**, or **⌘⌥↑ / ⌘⌥↓**, or click the space name | Show a pane from the previous / next space |
 | Floating window, title bar clicked | **← / →** and **↑ / ↓** | Same, as many times as you like |
 | Floating window, title bar clicked | **Enter** or **Esc** | Back to typing in the terminal |
-| Floating window | **⌘⇧O**, **Send home** button, or close it | Send it home |
+| Floating window | **⌘⇧O**, **Put back** button, or close it | Put it back |
 
 - **Drag the title bar** to move the window; drag its edges to resize it.
-- **One pane at a time:** popping out another pane sends the first one home.
-- **Ctrl+\\** inside the window detaches, which also sends the pane home.
+- **One pane at a time:** popping out another pane puts the first one back.
+- **Ctrl+\\** inside the window detaches, which also puts the pane back.
 - **If the window crashes or is force-quit,** the pane stays safe in Herdr's core: press Y on the placeholder to bring it back.
 
 ## How it works
 
 Two pieces:
 
-- **The `stray` mod** (JavaScript, `mods/stray/main.js`): the Herdr side. On ⌘⇧O it moves the pane's terminal out of the layout (`terminal.park`), leaving a placeholder pane in exactly its spot. When it's sent home, it puts the terminal back into that spot (`terminal.keep`). It also handles switching panes and keeps the window's label and theme up to date.
+- **The `stray` mod** (JavaScript, `mods/stray/main.js`): the Herdr side. On ⌘⇧O it moves the pane's terminal out of the layout (`terminal.park`), leaving a placeholder pane in exactly its spot. When it's put back, it returns the terminal back into that spot (`terminal.keep`). It also handles switching panes and keeps the window's label and theme up to date.
 - **Herdr Stray.app** (Swift, `mods/stray/app/`): the floating window. Herdr mods can't open real macOS windows, so this is a tiny separate app. It shows one terminal by running herdr-core's own `hc attach <terminal>` in a [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) view. Because it attaches to that one terminal only, the rest of Herdr is never resized.
 
 The two talk through two small files in `~/.config/herdr-app/mods/stray/.float/`:
 - `state.json` (mod → app): which terminal to show, its label and the theme
-- `cmd.json` (app → mod): next, previous, or send home.
+- `cmd.json` (app → mod): next, previous, or put back.
 
 **What it runs:** `open` (to start the window app), `hc keep` and `hc attach`, and `/bin/sh -c "command -v hc"` (to find `hc`). It reads and writes only its own `.float` folder. No network access, beyond the one-time SwiftTerm download during the build.
 
 ## Uninstall
 
-Send any pane that's out grazing home first, then:
+Put any pane that's out grazing back first, then:
 
 ```sh
 ./uninstall.sh
