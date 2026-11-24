@@ -3,3 +3,7 @@
 .swiftpm/
 *.app/
 .DS_Store
+# written by Herdr when it checks a mod
+gpui-kit.d.ts
+herdr.d.ts
+jsconfig.json
