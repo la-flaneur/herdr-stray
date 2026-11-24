@@ -4,7 +4,7 @@
 //   (none)  opened by ⌘⇧O (keys.json "mod.open:stray"): pops the focused pane
 //           out, or pops it back in when pressed on the placeholder.
 //   "slot"  the placeholder pane left where the terminal was, same size:
-//           "Popped out — press Y to pop back in".
+//           "Strayed — press Y to send it home".
 //   "ctl"   invisible: while a pane is out in the Herdr Stray app (its own
 //           always-on-top macOS window, ~/Applications/Herdr Stray.app), takes
 //           that app's commands (next / prev / in) from .float/cmd.json and
@@ -122,7 +122,7 @@ async function popOut(cx, terminal, reuse = null) {
   run("pane.split", { pane: pane.pane, direction: "right", mod: "stray", props: { role: "slot", terminal } });
   const slot = await waitFor(cx, () => panes().find((p) => p.mod === "stray" && !before.has(p.pane)));
   if (!slot) throw new Error("the placeholder pane didn't appear");
-  run("pane.rename", { pane: slot.pane, name: "Popped out" });
+  run("pane.rename", { pane: slot.pane, name: "Strayed" });
   // A closing pane's space goes to the pane before it, so put the placeholder
   // first: [slot | pane]. When the pane goes, the slot gets exactly its spot.
   run("pane.swap", { pane: slot.pane, target: pane.pane });
@@ -334,7 +334,7 @@ export default class Stray extends View {
       .gap(8)
       .bg(t.canvas)
       .text_size(13)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(ended ? "Popped-out pane ended" : "Popped out"))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(ended ? "The stray ended" : "Strayed"))
       .child(div().text_color(t.muted).child(`${name} · ${address}`))
       .child(
         h_flex()
@@ -361,7 +361,7 @@ export default class Stray extends View {
               .font_semibold()
               .child("Y"),
           )
-          .child(this.busy ? "Popping back in…" : ended ? "close this" : "pop back in"),
+          .child(this.busy ? "Sending home…" : ended ? "clear this spot" : "send home"),
       )
       .child(div().text_size(11).text_color(t.dim).child(this.handle.is_focused() ? "" : "click here first, then press Y"));
   }
@@ -427,6 +427,6 @@ export default class Stray extends View {
           .when(focusedBar && !this.busy, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("← →"))),
       )
       .child(button("popout-next", "›", (cx) => this.act(cx, (cx) => cycle(cx, 1))))
-      .child(button("popout-back", "Pop back in", (cx) => this.act(cx, (cx) => popIn(cx)), true));
+      .child(button("popout-back", "Send home", (cx) => this.act(cx, (cx) => popIn(cx)), true));
   }
 }

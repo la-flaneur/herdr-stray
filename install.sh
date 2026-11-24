@@ -63,6 +63,6 @@ fi
 cat <<EOF
 
 Done. In Herdr, click a pane and press ⌘⇧O: it pops out into its own
-always-on-top window, and a "Popped out — press Y to pop back in"
+always-on-top window, and a "Strayed — press Y to send it home"
 placeholder keeps its spot. See README.md for every shortcut.
 EOF

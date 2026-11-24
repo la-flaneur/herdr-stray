@@ -1,29 +1,29 @@
 # herdr-stray
 
-Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "Popped out — press Y to pop back in". From the floating window, ⌃⌥←/→ (or the title bar plus ←/→) switches which pane of that tab is popped out.
+Pops one pane out of Herdr into its own small macOS window that floats above every app, so an agent can sit on top of a browser on a small screen. The pane's spot in Herdr keeps its exact size and shows "Strayed — press Y to send it home". From the floating window, ⌃⌥←/→ (or the title bar plus ←/→) switches which pane of that tab is popped out.
 
 ![herdr-stray](preview.png)
 
 ## What you see
 
-- **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Popped out".
-  - Its card background is `canvas`. Centered on it: "Popped out" (15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "pop back in" (12px).
+- **In Herdr, after ⌘⇧O on a pane:** the pane is replaced, at the same size and place, by a placeholder pane named "Strayed".
+  - Its card background is `canvas`. Centered on it: "Strayed" (15px, semibold, `foreground`), then "`<program> · <terminal>`" (13px, `muted`), then a 30px-tall `raised` button with a bordered "Y" key cap and "send home" (12px).
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
-  - If the terminal ended: "Popped-out pane ended" and "close this".
+  - If the terminal ended: "The stray ended" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it.
-  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "Pop back in" button (`raised`, 84×20).
+  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "Send home" button (`raised`, 84×20).
   - **Bottom border:** 1px, `border`, or `accent` while the bar has the keyboard (then also an `accent` "← →" hint).
   - **Terminal:** below the bar, in the Herdr theme's background, foreground and 16 ANSI colours. It uses the layout's terminal font if installed system-wide, else SF Mono.
 
 ## How it behaves
 
-- **⌘⇧O** (`mod.open:stray`) on a terminal pane pops it out. On the placeholder, or with nothing popped out and no terminal focused, it pops back in. One pane at a time: popping out another sends the first home.
-- **Y** on the placeholder (after clicking it) or its button pops back in. The terminal returns to exactly the placeholder's spot and size, and gets the keyboard.
+- **⌘⇧O** (`mod.open:stray`) on a terminal pane pops it out. On the placeholder, or with nothing popped out and no terminal focused, it sends the stray home. One pane at a time: popping out another sends the first home.
+- **Y** on the placeholder (after clicking it) or its button sends it home. The terminal returns to exactly the placeholder's spot and size, and gets the keyboard.
 - **In the floating window:**
   - ⌃⌥←/→ or ⌘⌥←/→ switch to the previous/next terminal pane of the placeholder's tab, in layout order, wrapping. The old one goes home; the new one's spot becomes the placeholder.
   - Clicking the title bar gives it the keyboard; then plain ←/→ switch repeatedly and the bar keeps the keyboard across switches. Enter/Esc/↓ return the keyboard to the terminal.
   - Dragging the bar moves the window.
-  - ⌘⇧O, "Pop back in", the close button, Ctrl+\ (detach) or the program ending all pop back in.
+  - ⌘⇧O, "Send home", the close button, Ctrl+\ (detach) or the program ending all send it home.
 - **Agent status:** the dot and label follow it within 1.5s. The theme follows Herdr's theme too.
 - **Window frame:** the window is always on top (`NSWindow.Level.floating`) and on every Space. Its frame is saved on every move/resize and restored on the next pop-out, if it's still on a screen.
 - **Other panes are never resized:** the window attaches to the one terminal only.
@@ -36,12 +36,12 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - `ctl`: an invisible 2×2px `kind: "window"` overlay (key `stray-window`, `keep: true`) that takes the app's commands while a pane is out.
   - `bar`: only when the app isn't installed; an in-app window fallback with the same title bar.
 - **Pop out:**
-  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to "Popped out".
+  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to "Strayed".
   2. `pane.swap {pane: slot, target: pane}`, so the slot comes first.
   3. `terminal.park {terminal}`, then `hc keep <t>` (park turns keep off).
   4. Write `.float/state.json`, then `open -g -a "~/Applications/Herdr Stray.app" --args <.float dir>`.
   5. Open `ctl`.
-- **Pop back in:**
+- **Send home:**
   1. Write `{"terminal": null}` (the app quits).
   2. `pane.focus {slot}`, then `terminal.keep {terminal, place: "right"}`; wait for the pane in `panes()`.
   3. `pane.swap {pane: back, target: slot}`, then `pane.close {slot}`, then `pane.focus {back}`.
@@ -72,6 +72,6 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 - ⌘⇧O on a pane: a floating window shows that terminal above other apps (window layer 3). The placeholder fills exactly the pane's old spot and size, and no other pane changes size or garbles.
 - Y on the placeholder: the terminal returns to the same spot and width, and the floating window quits.
 - ⌃⌥→ in the window shows the next pane of the tab ("3/4"); the previous one is back in its own spot.
-- Resize the window, pop back in, pop out again: same size and position.
+- Resize the window, send it home, let it stray again: same size and position.
 - Force-quitting the app and reopening it keeps the pane popped out and re-attached.
 - `herdr-app check mods/stray` passes.

@@ -63,6 +63,23 @@ let hcPath: String = {
   return "/opt/homebrew/bin/hc"
 }()
 
+// MARK: - Terminal view: ⌘-click on "all interfaces" links opens localhost
+
+/// Dev servers print addresses like http://[::]:8765/ or http://0.0.0.0:3000/: "every network
+/// interface", which browsers can't open. ⌘-clicking one opens the same page on localhost.
+final class StrayTerminalView: LocalProcessTerminalView {
+  override func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+    if var parts = URLComponents(string: request.link),
+       let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+       let host = parts.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+       host == "::" || host == "0.0.0.0" {
+      parts.host = "localhost"
+      if let url = parts.url { NSWorkspace.shared.open(url); return }
+    }
+    super.requestOpenLink(source: source, request: request)
+  }
+}
+
 // MARK: - Header: drag to move, click then ← / → to switch panes
 
 final class HeaderButton: NSButton {
@@ -150,7 +167,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     let main = NSMenu()
     let appItem = NSMenuItem()
     let appMenu = NSMenu()
-    appMenu.addItem(withTitle: "Pop back in", action: #selector(popBackIn), keyEquivalent: "q")
+    appMenu.addItem(withTitle: "Send home", action: #selector(popBackIn), keyEquivalent: "q")
     appItem.submenu = appMenu
     main.addItem(appItem)
     let editItem = NSMenuItem()
@@ -185,7 +202,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     prevButton = HeaderButton("‹") { sendCommand("prev") }
     nextButton = HeaderButton("›") { sendCommand("next") }
-    backButton = HeaderButton("Pop back in", bold: true) { [weak self] in self?.popBackIn() }
+    backButton = HeaderButton("Send home", bold: true) { [weak self] in self?.popBackIn() }
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3.5
     dot.translatesAutoresizingMaskIntoConstraints = false
@@ -280,7 +297,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     dot.layer?.backgroundColor = color(state.status.flatMap { t[$0] }, dim).cgColor
     for b in [prevButton!, nextButton!] { b.contentTintColor = muted; b.attributedTitle = NSAttributedString(string: b.title, attributes: [.foregroundColor: muted, .font: b.font!]) }
     backButton.layer?.backgroundColor = raised.cgColor
-    backButton.attributedTitle = NSAttributedString(string: "Pop back in", attributes: [.foregroundColor: fg, .font: backButton.font!])
+    backButton.attributedTitle = NSAttributedString(string: "Send home", attributes: [.foregroundColor: fg, .font: backButton.font!])
     window.title = state.title ?? terminal
 
     if attached != terminal { attach(terminal, state: state) }
@@ -312,7 +329,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       old.terminate()
       old.removeFromSuperview()
     }
-    let v = LocalProcessTerminalView(frame: .zero)
+    let v = StrayTerminalView(frame: .zero)
     v.translatesAutoresizingMaskIntoConstraints = false
     v.processDelegate = self
     v.optionAsMetaKey = true
