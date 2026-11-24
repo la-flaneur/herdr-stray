@@ -123,7 +123,7 @@ async function popOut(cx, terminal, reuse = null) {
   run("pane.split", { pane: pane.pane, direction: "right", mod: "stray", props: { role: "slot", terminal } });
   const slot = await waitFor(cx, () => panes().find((p) => p.mod === "stray" && !before.has(p.pane)));
   if (!slot) throw new Error("the placeholder pane didn't appear");
-  run("pane.rename", { pane: slot.pane, name: "Out grazing" });
+  run("pane.rename", { pane: slot.pane, name: "Strayed" });
   // A closing pane's space goes to the pane before it, so put the placeholder
   // first: [slot | pane]. When the pane goes, the slot gets exactly its spot.
   run("pane.swap", { pane: slot.pane, target: pane.pane });
