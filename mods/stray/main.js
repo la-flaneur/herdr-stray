@@ -211,7 +211,12 @@ function cycleList(s) {
  *  (Bringing a terminal home needs its placeholder focused, which shows that space.) */
 function captureView() {
   const sp = spaces().find((x) => x.active);
-  return { space: sp?.id, tab: sp?.tabs.find((t) => t.active)?.id, pane: focused()?.pane };
+  const s = state();
+  // The placeholder is about to close (and Herdr's pane list lags a close), so it
+  // is never the pane to come back to; neither is the stray's own pane.
+  const f = focused();
+  const pane = f?.pane && f.pane !== s?.slot && f.terminal !== s?.terminal ? f.pane : null;
+  return { space: sp?.id, tab: sp?.tabs.find((t) => t.active)?.id, pane };
 }
 
 /** Puts the main window back on `v`. Herdr can apply a focus from the switch a
