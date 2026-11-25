@@ -146,6 +146,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   var attached: String?
   var quitting = false
   var watcher: DispatchSourceFileSystemObject?
+  var fileWatcher: DispatchSourceFileSystemObject?
   var lastStateDate: Date?
   /// Saving starts only once the remembered frame is back, so setup never overwrites it.
   var frameRestored = false
@@ -294,7 +295,17 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     return true
   }
 
-  @objc func popBackIn() { sendCommand("in") }
+  /// Hides the window at once, then asks the mod to put the pane back; the mod
+  /// answers with {"terminal": null}, which quits. If it doesn't answer (Herdr not
+  /// running), the window comes back so the pane isn't hidden away.
+  @objc func popBackIn() {
+    window.orderOut(nil)
+    sendCommand("in")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+      guard let self, !self.quitting, readState()?.terminal != nil else { return }
+      self.window.orderFrontRegardless()
+    }
+  }
 
   // MARK: state
 
@@ -392,12 +403,15 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     else if hadFocus || window.isKeyWindow { window.makeFirstResponder(v) }
   }
 
-  /// Watches the folder (state.json is replaced, not edited) plus a slow poll as a backstop.
+  /// Watches state.json itself (the mod edits it in place, which a folder watch
+  /// doesn't see) and the folder (for when it's created or replaced), plus a slow
+  /// poll as a backstop.
   func watch() {
+    watchFile()
     let fd = open(floatDir, O_EVTONLY)
     if fd >= 0 {
       let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
-      src.setEventHandler { [weak self] in self?.reload() }
+      src.setEventHandler { [weak self] in self?.watchFile(); self?.reload() }
       src.setCancelHandler { close(fd) }
       src.resume()
       watcher = src
@@ -405,6 +419,25 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.reload() }  // scheduled on the main run loop
     }
+  }
+
+  func watchFile() {
+    guard fileWatcher == nil else { return }
+    let fd = open(statePath, O_EVTONLY)
+    guard fd >= 0 else { return }
+    let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend, .attrib, .delete, .rename], queue: .main)
+    src.setEventHandler { [weak self] in
+      guard let self else { return }
+      if !src.data.intersection([.delete, .rename]).isEmpty {
+        src.cancel()
+        self.fileWatcher = nil
+        self.watchFile()  // the file was replaced: follow the new one
+      }
+      self.reload()
+    }
+    src.setCancelHandler { close(fd) }
+    src.resume()
+    fileWatcher = src
   }
 
   func reload() {
