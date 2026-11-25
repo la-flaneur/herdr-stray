@@ -191,8 +191,14 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     window.isReleasedWhenClosed = false
     window.level = .floating
     window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    window.minSize = NSSize(width: 260, height: 140)
+    window.minSize = NSSize(width: 240, height: 120)
     window.delegate = self
+    // Minimising would only hide the pane in the Dock: the yellow button puts it back instead.
+    if let mini = window.standardWindowButton(.miniaturizeButton) {
+      mini.target = self
+      mini.action = #selector(popBackIn)
+      mini.toolTip = "Put back"
+    }
 
     let content = NSView()
     content.wantsLayer = true
@@ -209,7 +215,6 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     spaceButton.font = .systemFont(ofSize: 11)
     spaceButton.lineBreakMode = .byTruncatingTail
     spaceButton.translatesAutoresizingMaskIntoConstraints = false
-    spaceButton.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
     backButton = HeaderButton("put back", bold: true) { [weak self] in self?.popBackIn() }
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3.5
@@ -221,7 +226,12 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
     posLabel.font = .systemFont(ofSize: 11)
     hint.font = .systemFont(ofSize: 10)
-    label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    // When the window is narrow the bar gives way in this order: the hint, the n/m
+    // count, the pane's label, then the space name. The arrows and put back stay.
+    hint.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+    posLabel.setContentCompressionResistancePriority(.init(220), for: .horizontal)
+    label.setContentCompressionResistancePriority(.init(240), for: .horizontal)
+    spaceButton.setContentCompressionResistancePriority(.init(245), for: .horizontal)
     for v in [spaceButton!, prevButton!, dot, label, posLabel, hint, nextButton!, backButton!] as [NSView] { header.addSubview(v) }
 
     NSLayoutConstraint.activate([
@@ -253,7 +263,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       backButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
       backButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
       backButton.heightAnchor.constraint(equalToConstant: 20),
-      backButton.widthAnchor.constraint(equalToConstant: 84),
+      backButton.widthAnchor.constraint(equalToConstant: 64),
     ])
 
     // ⌃⌥← / ⌃⌥→ (or ⌘⌥← / ⌘⌥→) switch panes, ⌃⌥↑ / ⌃⌥↓ switch Herdr spaces and ⌘⇧O
