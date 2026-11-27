@@ -157,63 +157,250 @@ func toggleStar(_ terminal: String) -> Bool {
   return on
 }
 
-/// One pane in the menu: click the row to show it, click the star to (un)star it
-/// without closing the menu.
-final class PaneRow: NSView {
-  let terminal: String
-  let onPick: (String) -> Void
-  private let text = NSTextField(labelWithString: "")
-  private let star = NSButton(frame: .zero)
-  private let dot = NSView()
-  private var hovered = false { didSet { needsDisplay = true; text.textColor = hovered ? .selectedMenuItemTextColor : .labelColor } }
+/// Colours for the pane picker, from the Herdr theme the mod sends.
+struct PickerColors {
+  let bg, border, fg, muted, dim, hover, accent, star: NSColor
+  init(_ t: [String: String]) {
+    bg = color(t["popover"] ?? t["raised"], NSColor(white: 0.13, alpha: 1))
+    border = color(t["border"], NSColor(white: 0.25, alpha: 1))
+    fg = color(t["foreground"], .white)
+    muted = color(t["muted"], .secondaryLabelColor)
+    dim = color(t["dim"], .tertiaryLabelColor)
+    hover = color(t["hover"] ?? t["selected"], NSColor(white: 1, alpha: 0.08))
+    accent = color(t["accent"], .systemPink)
+    star = color(t["ansi3"] ?? t["ansi11"], .systemYellow)
+  }
+}
 
-  init(terminal: String, label: String, current: Bool, isStarred: Bool, indent: CGFloat, status: NSColor?, width: CGFloat,
-       onPick: @escaping (String) -> Void) {
-    self.terminal = terminal
-    self.onPick = onPick
-    super.init(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+func symbol(_ name: String, size: CGFloat, weight: NSFont.Weight = .medium) -> NSImage? {
+  NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+    .withSymbolConfiguration(.init(pointSize: size, weight: weight))
+}
+
+final class FlippedView: NSView { override var isFlipped: Bool { true } }
+
+/// One pane in the picker: click to show it; the star (shown on hover, or always
+/// once starred) keeps it at the top.
+final class PickerPaneRow: NSView {
+  let terminal: String
+  var onPick: (String) -> Void = { _ in }
+  var onHover: (PickerPaneRow) -> Void = { _ in }
+  var highlighted = false { didSet { needsDisplay = true; updateStar() } }
+  private let colors: PickerColors
+  private let current: Bool
+  private var isStarred: Bool
+  private let star = NSButton(frame: .zero)
+  override var isFlipped: Bool { true }
+
+  init(pane: PaneRef, label: String, current: Bool, isStarred: Bool, indent: CGFloat, width: CGFloat, status: NSColor?, colors: PickerColors) {
+    terminal = pane.terminal
+    self.colors = colors
+    self.current = current
+    self.isStarred = isStarred
+    super.init(frame: NSRect(x: 0, y: 0, width: width, height: 26))
+    let dot = NSView(frame: NSRect(x: 14 + indent, y: 10, width: 6, height: 6))
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3
-    dot.layer?.backgroundColor = (status ?? .tertiaryLabelColor).cgColor
-    dot.frame = NSRect(x: 14 + indent, y: 9, width: 6, height: 6)
+    dot.layer?.backgroundColor = (status ?? colors.dim).cgColor
     addSubview(dot)
-    text.stringValue = label
-    text.font = current ? .systemFont(ofSize: 13, weight: .semibold) : .systemFont(ofSize: 13)
+    let text = NSTextField(labelWithString: label)
+    text.font = .systemFont(ofSize: 12, weight: current ? .semibold : .regular)
+    text.textColor = colors.fg
     text.lineBreakMode = .byTruncatingTail
-    text.frame = NSRect(x: 26 + indent, y: 3, width: width - 26 - indent - 34, height: 17)
+    text.frame = NSRect(x: 27 + indent, y: 5, width: width - 27 - indent - 34, height: 16)
     addSubview(text)
     star.isBordered = false
     star.bezelStyle = .inline
+    star.imagePosition = .imageOnly
     star.target = self
     star.action = #selector(flipStar)
     star.toolTip = "Star: keep at the top"
-    star.frame = NSRect(x: width - 30, y: 2, width: 22, height: 20)
-    setStar(isStarred)
+    star.frame = NSRect(x: width - 30, y: 3, width: 22, height: 20)
     addSubview(star)
+    updateStar()
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  private func setStar(_ on: Bool) {
-    star.attributedTitle = NSAttributedString(string: on ? "★" : "☆",
-      attributes: [.foregroundColor: on ? NSColor.systemYellow : NSColor.tertiaryLabelColor, .font: NSFont.systemFont(ofSize: 13)])
+  private func updateStar() {
+    star.image = symbol(isStarred ? "star.fill" : "star", size: 11)
+    star.contentTintColor = isStarred ? colors.star : colors.dim
+    star.isHidden = !(isStarred || highlighted)
   }
-  @objc private func flipStar() { setStar(toggleStar(terminal)) }
+  @objc private func flipStar() { isStarred = toggleStar(terminal); updateStar() }
 
   override func updateTrackingAreas() {
     trackingAreas.forEach(removeTrackingArea)
     addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
   }
-  override func mouseEntered(with event: NSEvent) { hovered = true }
-  override func mouseExited(with event: NSEvent) { hovered = false }
+  override func mouseEntered(with event: NSEvent) { onHover(self) }
+  override func mouseExited(with event: NSEvent) { highlighted = false }
+  override func mouseDown(with event: NSEvent) {}
   override func mouseUp(with event: NSEvent) {
     if star.frame.contains(convert(event.locationInWindow, from: nil)) { return }
-    enclosingMenuItem?.menu?.cancelTracking()
     onPick(terminal)
   }
   override func draw(_ dirtyRect: NSRect) {
-    guard hovered else { return }
-    NSColor.selectedContentBackgroundColor.setFill()
-    NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 4, yRadius: 4).fill()
+    if highlighted {
+      colors.hover.setFill()
+      NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 5, yRadius: 5).fill()
+    }
+    if current {
+      colors.accent.setFill()
+      NSBezierPath(roundedRect: NSRect(x: 5, y: 6, width: 2, height: bounds.height - 12), xRadius: 1, yRadius: 1).fill()
+    }
+  }
+}
+
+final class PickerPanel: NSPanel {
+  override var canBecomeKey: Bool { true }
+}
+
+/// The pane picker under the title: our own panel in the theme's colours. Starred
+/// panes first, then each space and its panes. ↑/↓ and Enter pick, Esc or a click
+/// elsewhere closes it.
+final class PanePicker: NSObject {
+  private var panel: PickerPanel?
+  private var monitors: [Any] = []
+  private var rows: [PickerPaneRow] = []
+  private var onPick: (String) -> Void = { _ in }
+  private weak var anchor: NSView?
+  var isOpen: Bool { panel != nil }
+
+  func open(below anchor: NSView, state: FloatState, onPick: @escaping (String) -> Void) {
+    close()
+    guard let window = anchor.window, let places = state.places, !places.isEmpty else { return }
+    self.onPick = onPick
+    self.anchor = anchor
+    let colors = PickerColors(state.theme ?? [:])
+    let t = state.theme ?? [:]
+    let stars = starred()
+    let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    func textWidth(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+    let labels = places.flatMap { pl in pl.panes.map { "\(pl.space) : \($0.label)" } }
+    let width = min(440, max(240, (labels.map(textWidth).max() ?? 0) + 27 + 12 + 40))
+
+    let doc = FlippedView()
+    var y: CGFloat = 6
+    rows = []
+    func heading(_ title: String) {
+      let l = NSTextField(labelWithString: title)
+      l.font = .systemFont(ofSize: 11, weight: .semibold)
+      l.textColor = colors.dim
+      l.lineBreakMode = .byTruncatingTail
+      l.frame = NSRect(x: 14, y: y + 5, width: width - 28, height: 15)
+      doc.addSubview(l)
+      y += 22
+    }
+    func divider() {
+      let line = NSView(frame: NSRect(x: 10, y: y + 5, width: width - 20, height: 1))
+      line.wantsLayer = true
+      line.layer?.backgroundColor = colors.border.cgColor
+      doc.addSubview(line)
+      y += 11
+    }
+    func row(_ p: PaneRef, label: String, indent: CGFloat) {
+      let r = PickerPaneRow(pane: p, label: label, current: p.terminal == state.terminal, isStarred: stars.contains(p.terminal),
+                            indent: indent, width: width, status: p.status.flatMap { t[$0] }.map { color($0, colors.dim) }, colors: colors)
+      r.frame.origin = NSPoint(x: 0, y: y)
+      r.onPick = { [weak self] term in self?.pick(term) }
+      r.onHover = { [weak self] r in self?.highlight(r) }
+      doc.addSubview(r)
+      rows.append(r)
+      y += 26
+    }
+    let starredPanes = stars.compactMap { s in places.lazy.compactMap { pl in pl.panes.first { $0.terminal == s }.map { (pl, $0) } }.first }
+    if !starredPanes.isEmpty {
+      heading("Starred")
+      for (pl, p) in starredPanes { row(p, label: "\(pl.space) : \(p.label)", indent: 0) }
+      divider()
+    }
+    for (i, pl) in places.enumerated() {
+      if i > 0 { divider() }
+      heading(pl.space)
+      for p in pl.panes { row(p, label: p.label, indent: 8) }
+    }
+    y += 6
+    doc.frame = NSRect(x: 0, y: 0, width: width, height: y)
+
+    // Below the title, as tall as fits on the screen (then it scrolls).
+    let a = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+    let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
+    let height = min(y, max(120, a.minY - 4 - screen.minY - 8), 460)
+    var x = a.minX - 8
+    x = min(max(x, screen.minX + 8), screen.maxX - width - 8)
+    let frame = NSRect(x: x, y: a.minY - 4 - height, width: width, height: height)
+
+    let p = PickerPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    p.level = .popUpMenu
+    p.isOpaque = false
+    p.backgroundColor = .clear
+    p.hasShadow = true
+    p.isReleasedWhenClosed = false
+    p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    let box = NSView(frame: NSRect(origin: .zero, size: frame.size))
+    box.wantsLayer = true
+    box.layer?.backgroundColor = colors.bg.cgColor
+    box.layer?.cornerRadius = 8
+    box.layer?.borderWidth = 1
+    box.layer?.borderColor = colors.border.cgColor
+    box.layer?.masksToBounds = true
+    let scroll = NSScrollView(frame: box.bounds)
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = y > height
+    scroll.scrollerStyle = .overlay
+    scroll.autohidesScrollers = true
+    scroll.documentView = doc
+    box.addSubview(scroll)
+    p.contentView = box
+    window.addChildWindow(p, ordered: .above)
+    p.makeKeyAndOrderFront(nil)
+    panel = p
+    // The current pane is in view and highlighted, ready for ↑/↓.
+    if let cur = rows.first(where: { $0.terminal == state.terminal }) {
+      highlight(cur)
+      doc.scrollToVisible(cur.frame.insetBy(dx: 0, dy: -30))
+    }
+
+    monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+      guard let self, self.isOpen else { return e }
+      switch e.keyCode {
+      case 53: self.close(); return nil                              // esc
+      case 125: self.move(1); return nil                              // down
+      case 126: self.move(-1); return nil                             // up
+      case 36, 76: if let r = self.rows.first(where: \.highlighted) { self.pick(r.terminal) }; return nil  // return
+      default: return e
+      }
+    } as Any)
+    monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+      guard let self, e.window !== self.panel else { return e }
+      // A click on the title itself is left to the title, which closes the picker.
+      if let a = self.anchor, e.window === a.window, a.bounds.contains(a.convert(e.locationInWindow, from: nil)) { return e }
+      self.close()
+      return e
+    } as Any)
+    if let g = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in self?.close() }) {
+      monitors.append(g)
+    }
+  }
+
+  private func highlight(_ r: PickerPaneRow) { rows.forEach { $0.highlighted = $0 === r } }
+  private func move(_ by: Int) {
+    guard !rows.isEmpty else { return }
+    let i = rows.firstIndex(where: \.highlighted).map { ($0 + by + rows.count) % rows.count } ?? 0
+    highlight(rows[i])
+    rows[i].superview?.scrollToVisible(rows[i].frame)
+  }
+  private func pick(_ terminal: String) {
+    let f = onPick
+    close()
+    f(terminal)
+  }
+  func close() {
+    monitors.forEach(NSEvent.removeMonitor)
+    monitors = []
+    if let p = panel { p.parent?.removeChildWindow(p); p.orderOut(nil) }
+    panel = nil
+    rows = []
   }
 }
 
@@ -224,6 +411,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   let header = HeaderView()
   let dot = NSView()
   var titleButton: HeaderButton!
+  let picker = PanePicker()
   let posLabel = NSTextField(labelWithString: "")
   let hint = NSTextField(labelWithString: "← → panes  ↑ ↓ spaces")
   var prevButton: HeaderButton!
@@ -379,47 +567,19 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     return true
   }
 
+  /// The pane picker under the title (click again to close it).
+  func openPaneMenu() {
+    if picker.isOpen { picker.close(); return }
+    guard let state = shown else { return }
+    let current = state.terminal
+    picker.open(below: titleButton, state: state) { terminal in
+      if terminal != current { sendCommand("show", terminal: terminal) }
+    }
+  }
+
   /// Hides the window at once, then asks the mod to put the pane back; the mod
   /// answers with {"terminal": null}, which quits. If it doesn't answer (Herdr not
   /// running), the window comes back so the pane isn't hidden away.
-  /// The pane menu under the title: starred panes first, then each space and its panes.
-  func openPaneMenu() {
-    guard let state = shown, let places = state.places, !places.isEmpty else { return }
-    let t = state.theme ?? [:]
-    let stars = starred()
-    let current = state.terminal
-    let pick: (String) -> Void = { terminal in if terminal != current { sendCommand("show", terminal: terminal) } }
-    let font = NSFont.systemFont(ofSize: 13)
-    func textWidth(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
-    let allLabels = places.flatMap { pl in pl.panes.map { "\(pl.space) : \($0.label)" } }
-    let width = min(460, max(260, (allLabels.map(textWidth).max() ?? 0) + 26 + 16 + 40))
-    func row(_ p: PaneRef, label: String, indent: CGFloat) -> NSMenuItem {
-      let item = NSMenuItem()
-      item.view = PaneRow(terminal: p.terminal, label: label, current: p.terminal == current, isStarred: stars.contains(p.terminal),
-                          indent: indent, status: p.status.flatMap { t[$0] }.map { color($0, .tertiaryLabelColor) }, width: width, onPick: pick)
-      return item
-    }
-    func heading(_ title: String) -> NSMenuItem {
-      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-      item.isEnabled = false
-      return item
-    }
-    let menu = NSMenu()
-    menu.autoenablesItems = false
-    let starredPanes = stars.compactMap { s in places.lazy.compactMap { pl in pl.panes.first { $0.terminal == s }.map { (pl, $0) } }.first }
-    if !starredPanes.isEmpty {
-      menu.addItem(heading("Starred"))
-      for (pl, p) in starredPanes { menu.addItem(row(p, label: "\(pl.space) : \(p.label)", indent: 0)) }
-      menu.addItem(.separator())
-    }
-    for (i, pl) in places.enumerated() {
-      if i > 0 { menu.addItem(.separator()) }
-      menu.addItem(heading(pl.space))
-      for p in pl.panes { menu.addItem(row(p, label: p.label, indent: 10)) }
-    }
-    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: titleButton.bounds.height + 4), in: titleButton)
-  }
-
   @objc func popBackIn() {
     window.orderOut(nil)
     sendCommand("in")
@@ -447,14 +607,17 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     header.fill = chrome
     header.focusColor = accent
     header.borderColor = color(t["border"], .separatorColor)
-    // "demo : bash · herdr-stray ⌄": click it for the pane menu.
+    // "demo : bash · herdr-stray" and a chevron: click it for the pane picker.
     let title = NSMutableAttributedString()
     if let sp = state.space, !sp.isEmpty {
       title.append(NSAttributedString(string: sp + " : ", attributes: [.foregroundColor: muted, .font: titleButton.font!]))
     }
-    title.append(NSAttributedString(string: (state.title ?? terminal) + " ", attributes: [.foregroundColor: fg, .font: titleButton.font!]))
-    title.append(NSAttributedString(string: "⌄", attributes: [.foregroundColor: muted, .font: NSFont.systemFont(ofSize: 11)]))
+    title.append(NSAttributedString(string: state.title ?? terminal, attributes: [.foregroundColor: fg, .font: titleButton.font!]))
     titleButton.attributedTitle = title
+    titleButton.image = symbol("chevron.down", size: 8, weight: .semibold)
+    titleButton.imagePosition = .imageTrailing
+    titleButton.imageHugsTitle = true
+    titleButton.contentTintColor = muted
     if let p = state.pos, let c = state.count, c > 1 { posLabel.stringValue = "\(p)/\(c)" } else { posLabel.stringValue = "" }
     posLabel.textColor = dim
     hint.textColor = accent

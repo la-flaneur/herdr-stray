@@ -11,7 +11,7 @@ Handy on a laptop screen: keep a coding agent floating in a corner while you che
 - **⌘⇧O** on any pane pops it out into a floating window that stays on top of other apps and on every desktop.
 - The pane's spot in Herdr keeps exactly its size and shows a placeholder. Press **Y** there to put it back.
 - **Switch panes without leaving the window:** press **⌃⌥← / ⌃⌥→** (or ⌘⌥← / ⌘⌥→) to cycle through the panes of that space, and **⌃⌥↑ / ⌃⌥↓** to move to another space. Or click the window's title bar and use plain arrows as many times as you like.
-- **Pick exactly which pane:** click the window's title (`demo : bash · herdr-stray ⌄`) for a menu of every space and its panes. Star the ones you use most (☆) to keep them at the top.
+- **Pick exactly which pane:** click the window's title (`demo : bash · herdr-stray`) to open a picker with every space and its panes. Star the ones you use most (☆) to keep them at the top.
 - **Your main Herdr window stays put** while you switch: it keeps showing whatever space and pane you were on.
 - Your other panes are never touched: no resizing, no garbled text.
 - The window remembers its size and position.
@@ -53,7 +53,7 @@ If ⌘⇧O is already taken, the installer leaves it alone and tells you. Bind a
 | Herdr, on the placeholder | **Y** (click it first) or **⌘⇧O** | Put it back |
 | Floating window, anywhere | **⌃⌥← / ⌃⌥→**, or **⌘⌥← / ⌘⌥→** | Show the previous / next pane of that space (all its tabs) |
 | Floating window, anywhere | **⌃⌥↑ / ⌃⌥↓**, or **⌘⌥↑ / ⌘⌥↓** | Show a pane from the previous / next space |
-| Floating window | Click the title | Menu of every space and its panes: click one to show it, ☆ to star it (starred panes stay at the top) |
+| Floating window | Click the title | Picker of every space and its panes: click one (or ↑/↓ and Enter) to show it, ☆ to star it (starred panes stay at the top), Esc to close |
 | Floating window, title bar clicked | **← / →** and **↑ / ↓** | Same, as many times as you like |
 | Floating window, title bar clicked | **Enter** or **Esc** | Back to typing in the terminal |
 | Floating window | **⌘⇧O**, **put back** button, or the red or yellow window button | Put it back |
