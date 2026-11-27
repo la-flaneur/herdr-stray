@@ -257,7 +257,10 @@ async function popIn(cx, opts = {}) {
   return s;
 }
 
-async function popInSteps(cx, { keepWindow = false, view = null } = {}) {
+/** `view`: where the main window should stay (watched until it settles).
+ *  `stay`: the same, for a switch, which watches it itself once the next pane is out. */
+async function popInSteps(cx, { keepWindow = false, view = null, stay = null } = {}) {
+  const home = view ?? stay;
   viewGen++;
   const s = state();
   if (!s) return null;
@@ -266,8 +269,12 @@ async function popInSteps(cx, { keepWindow = false, view = null } = {}) {
   const alive = !!termInfo(s.terminal) && termInfo(s.terminal).state !== "finished";
   const slotPane = panes().find((p) => p.pane === s.slot);
   if (alive && !panes().some((p) => p.terminal === s.terminal)) {
+    // keep places the terminal beside the focused pane, and focusing the placeholder
+    // shows its space. Herdr decides the spot when the command arrives, so the main
+    // window goes straight back in the same breath, before a frame is drawn.
     if (slotPane) run("pane.focus", { pane: s.slot });
     run("terminal.keep", { terminal: s.terminal, place: slotPane ? "right" : "tab" });
+    if (home) showView(home);
     const back = await waitFor(cx, () => panes().find((p) => p.terminal === s.terminal));
     if (!back) throw new Error(`${s.terminal} didn't come back`);
     // [slot | back] -> [back | slot], so closing the slot hands its whole spot back.
@@ -277,7 +284,8 @@ async function popInSteps(cx, { keepWindow = false, view = null } = {}) {
     }
     finish(s, keepWindow);
     if (slotPane) await closePane(cx, s.slot);
-    run("pane.focus", { pane: back.pane });
+    // Put back from the main window: the terminal gets the keyboard there.
+    if (!home) run("pane.focus", { pane: back.pane });
   } else {
     finish(s, keepWindow);
     if (slotPane) await closePane(cx, s.slot);
@@ -330,6 +338,13 @@ let viewGen = 0;
 let homeView = null;
 const viewToRestore = () => homeView ?? captureView();
 
+/** Shows space, tab and pane `v` in the main window. */
+function showView(v) {
+  run("space.select", { id: v.space });
+  if (v.tab && spaces().some((x) => x.tabs.some((t) => t.id === v.tab))) run("tab.select", { id: v.tab });
+  if (v.pane && panes().some((p) => p.pane === v.pane)) run("pane.focus", { pane: v.pane });
+}
+
 /** Puts the main window back on `v`. Herdr can apply a focus from the switch a
  *  moment later, so it keeps watching (up to a second, stopping once it has stayed
  *  put for a third of one) and selects `v` again if moved. */
@@ -341,9 +356,7 @@ async function restoreView(cx, v, gen) {
     const moved = shown?.id !== v.space || (v.tab && shown?.tabs.find((t) => t.active)?.id !== v.tab);
     if (moved || i === 0) {
       calm = 0;
-      run("space.select", { id: v.space });
-      if (v.tab && spaces().some((x) => x.tabs.some((t) => t.id === v.tab))) run("tab.select", { id: v.tab });
-      if (v.pane && panes().some((p) => p.pane === v.pane)) run("pane.focus", { pane: v.pane });
+      showView(v);
     } else calm++;
     await cx.sleep(50);
   }
@@ -360,7 +373,7 @@ async function switchSteps(cx, s, next) {
   // The window shows the next terminal at once; Herdr's layout follows.
   const tab = panes().find((p) => p.terminal === next)?.tab;
   if (s.float && tab) await showInWindow({ terminal: next, slot: null, tab });
-  await popIn(cx, { keepWindow: true });
+  await popIn(cx, { keepWindow: true, stay: view });
   await popOut(cx, next, s.float ? s.overlay : null);
   // In the background: the next switch can start at once (and stops this).
   const gen = ++viewGen;

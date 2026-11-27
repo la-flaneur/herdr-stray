@@ -68,7 +68,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - Closing a mod copy cancels its pending tasks, so close the copy that's running the work last. A copy replaced through the same overlay key ends too, so pass the existing `ctl` along when switching instead of reopening it.
   - Save state before opening `ctl` (a fresh `ctl`/`bar` closes itself when there's no matching state).
 - **SwiftTerm's view wants 80×25:** give it near-zero hugging and compression priorities, or it resizes the window on every attach.
-- **`terminal.keep {place: "right"}` goes beside the focused pane**, and focusing a pane shows its space: put the shown space, tab and pane back after every switch started from the floating window.
+- **`terminal.keep {place: "right"}` goes beside the focused pane**, and focusing a pane shows its space. Herdr picks the spot when the command arrives, so send `pane.focus` (placeholder), `terminal.keep` and the main window's own `space.select` / `tab.select` / `pane.focus` together, with no await between them: the window never visibly leaves. Then keep watching for a moment and select it again if a late focus moved it. Split, swap, park, rename and close never change the shown space.
 - **Keys:** ⌃←/→ belongs to macOS Spaces, and plain ⌥←/→ is word-jump in terminals; hence ⌃⌥←/→.
 - **Launch race:** a second `hc attach` started while a previous viewer is still letting go can exit at once. The app retries once within 2s before sending the pane home.
 - macOS only; local machine terminals only.
