@@ -165,14 +165,20 @@ async function popOut(cx, terminal, reuse = null) {
   run("pane.split", { pane: pane.pane, direction: "right", mod: "stray", props: { role: "slot", terminal } });
   const slot = await waitFor(cx, () => panes().find((p) => p.mod === "stray" && !before.has(p.pane)));
   if (!slot) throw new Error("the placeholder pane didn't appear");
-  // Name the placeholder like the pane it stands in for (a mod pane's header shows
-  // only its name: no program icon or dimmed folder).
-  run("pane.rename", { pane: slot.pane, name: headerText(pane) });
   // A closing pane's space goes to the pane before it, so put the placeholder
   // first: [slot | pane]. When the pane goes, the slot gets exactly its spot.
   run("pane.swap", { pane: slot.pane, target: pane.pane });
   run("terminal.park", { terminal });
   await waitFor(cx, () => !panes().some((p) => p.terminal === terminal));
+  // Name the placeholder like the pane it stands in for (a mod pane's header shows
+  // only its name: no program icon or dimmed folder). Only now: layout edits that
+  // overlap don't merge (the newest wins), so a rename sent together with the swap
+  // and park can be lost. Check that it stuck, and send it again if not.
+  const name = headerText(pane);
+  for (let i = 0; i < 5; i++) {
+    run("pane.rename", { pane: slot.pane, name });
+    if (await waitFor(cx, () => panes().find((p) => p.pane === slot.pane)?.name === name, 800)) break;
+  }
   // State first: the window's bar checks it when it starts.
   const base = { terminal, slot: slot.pane, tab: pane.tab };
   setShared(KEY, base);
