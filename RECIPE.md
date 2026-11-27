@@ -61,6 +61,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 
 - **Herdr's in-app windows can't float above other apps:** they're drawn inside Herdr's own window. A second herdr-app process (another `HERDR_APP_HOME`) does get its own window, but it attaches every terminal at a default 120×40 and fights the main window over sizes, garbling every pane. Only `hc attach`, which attaches to just one terminal, is safe.
 - **Overlay sizes up to 1 are a share of the window.** A `width: 1, height: 1` invisible window covers all of Herdr and swallows every click; use 2.
+- **Overlapping layout edits don't merge; the newest wins.** Sending `pane.swap`, `pane.rename` and `pane.close` back to back loses some of them (a placeholder kept its default name, or never closed). After each change, wait until `panes()` shows it before sending the next; resend renames and closes (safe to repeat) if they didn't stick. Any `stray` pane that isn't the current placeholder is an orphan: the controller closes those every 1.5s, and so do pop-out and put-back when they finish, but never while one is under way (a new placeholder isn't in the shared state yet).
 - **Ordering:**
   - A closing pane's space goes to the pane before it, so always swap the placeholder to sit directly after the pane that should inherit its space.
   - Closing a mod copy cancels its pending tasks, so close the copy that's running the work last. A copy replaced through the same overlay key ends too, so pass the existing `ctl` along when switching instead of reopening it.

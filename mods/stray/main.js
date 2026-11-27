@@ -52,6 +52,37 @@ async function waitFor(cx, pred, ms = 4000) {
   return pred();
 }
 
+// Overlapping layout edits don't merge (the newest wins), so each change waits until
+// Herdr shows it before the next one goes out; renames and closes, which are safe to
+// repeat, are sent again if they didn't stick.
+
+/** Where a pane sits among its tab's panes (layout order), or -1. */
+function order(pane) {
+  const p = panes().find((x) => x.pane === pane);
+  return p ? panes().filter((x) => x.tab === p.tab).findIndex((x) => x.pane === pane) : -1;
+}
+
+async function closePane(cx, pane) {
+  for (let i = 0; i < 5 && panes().some((p) => p.pane === pane); i++) {
+    run("pane.close", { pane });
+    if (await waitFor(cx, () => !panes().some((p) => p.pane === pane), 800)) return;
+  }
+}
+
+/** Pop-outs and put-backs in progress (shared by every copy of the mod). */
+let working = 0;
+
+/** Closes placeholders that belong to no pop-out (there is only ever one), unless
+ *  a pop-out or put-back is under way and a new placeholder may not be in the state yet. */
+async function closeOrphans(cx) {
+  if (working) return;
+  const slot = state()?.slot;
+  for (const p of panes().filter((p) => p.mod === KEY && p.pane !== slot)) {
+    if (working) return;
+    await closePane(cx, p.pane);
+  }
+}
+
 function openWindow(terminal) {
   return openOverlay({
     kind: "window",
@@ -159,6 +190,12 @@ function headerText(p) {
 /** Moves `terminal`'s pane out (Herdr Stray, else an in-app window); a placeholder keeps its spot.
  *  `reuse`: the controller window already open (when switching panes). */
 async function popOut(cx, terminal, reuse = null) {
+  working++;
+  try { await popOutSteps(cx, terminal, reuse); } finally { working--; }
+  await closeOrphans(cx);
+}
+
+async function popOutSteps(cx, terminal, reuse) {
   const pane = panes().find((p) => p.terminal === terminal);
   if (!pane) throw new Error(`${terminal} has no pane`);
   const before = new Set(panes().map((p) => p.pane));
@@ -168,6 +205,7 @@ async function popOut(cx, terminal, reuse = null) {
   // A closing pane's space goes to the pane before it, so put the placeholder
   // first: [slot | pane]. When the pane goes, the slot gets exactly its spot.
   run("pane.swap", { pane: slot.pane, target: pane.pane });
+  await waitFor(cx, () => order(slot.pane) >= 0 && order(slot.pane) < order(pane.pane), 2000);
   run("terminal.park", { terminal });
   await waitFor(cx, () => !panes().some((p) => p.terminal === terminal));
   // Name the placeholder like the pane it stands in for (a mod pane's header shows
@@ -197,7 +235,18 @@ async function popOut(cx, terminal, reuse = null) {
 }
 
 /** Returns the popped-out terminal into its placeholder's spot. */
-async function popIn(cx, { keepWindow = false, view = null } = {}) {
+async function popIn(cx, opts = {}) {
+  working++;
+  let s;
+  try { s = await popInSteps(cx, opts); } finally { working--; }
+  if (opts.keepWindow || !s) return s;
+  await closeOrphans(cx);
+  // Last: when the popout's own window is doing this, closing it ends this task.
+  if (s.overlay && props()?.overlay === s.overlay) closeOverlay(s.overlay);
+  return s;
+}
+
+async function popInSteps(cx, { keepWindow = false, view = null } = {}) {
   const s = state();
   if (!s) return null;
   // Herdr Stray lets go of the terminal first, so Herdr's pane is its only viewer.
@@ -210,17 +259,18 @@ async function popIn(cx, { keepWindow = false, view = null } = {}) {
     const back = await waitFor(cx, () => panes().find((p) => p.terminal === s.terminal));
     if (!back) throw new Error(`${s.terminal} didn't come back`);
     // [slot | back] -> [back | slot], so closing the slot hands its whole spot back.
-    if (slotPane) run("pane.swap", { pane: back.pane, target: s.slot });
+    if (slotPane) {
+      run("pane.swap", { pane: back.pane, target: s.slot });
+      await waitFor(cx, () => order(back.pane) >= 0 && order(back.pane) < order(s.slot), 2000);
+    }
     finish(s, keepWindow);
-    if (slotPane) run("pane.close", { pane: s.slot });
+    if (slotPane) await closePane(cx, s.slot);
     run("pane.focus", { pane: back.pane });
   } else {
     finish(s, keepWindow);
-    if (slotPane) run("pane.close", { pane: s.slot });
+    if (slotPane) await closePane(cx, s.slot);
   }
   if (view) await restoreView(cx, view);
-  // Last: when the popout's own window is doing this, closing it ends this task.
-  if (!keepWindow && s.overlay && props()?.overlay === s.overlay) closeOverlay(s.overlay);
   return s;
 }
 
@@ -382,9 +432,10 @@ export default class Stray extends View {
     }
     if (state().overlay !== overlay) setShared(KEY, { ...state(), overlay });
     // Label, status and theme changes go to the app as they happen.
-    cx.timer.every(1500, () => {
+    cx.timer.every(1500, (cx) => {
       const s = state();
       if (s?.float) writeFloat(floatState(s)).catch(() => {});
+      cx.spawn(async (cx) => closeOrphans(cx));
     });
     cx.spawn(async (cx) => {
       const readCmd = async () => {
