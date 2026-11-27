@@ -11,7 +11,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - Below the button, while the placeholder doesn't have the keyboard: "click here first, then press Y" (11px, `dim`).
   - If the terminal ended: "this pane is done grazing" and "clear this spot".
 - **The floating window (Herdr Stray.app):** default 520×360 at the bottom-right of the main screen, then wherever the person leaves it; at least 240×120. When narrow, the title bar gives way in order: the hint, the n/m count, the label, the space name.
-  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds the space name with "⌄" (11px, `muted`, clickable: next space, at most 110px), "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), "`<program> · <folder>`" (12px, `foreground`) and "`n/m`" (11px, `dim`). On the right: "›" and a "put back" button (`raised`, 64×20).
+  - **Title bar (30px, `chrome`):** sits beside the macOS window buttons, starting 74px from the left. It holds "‹", a 7px status dot (`working` / `blocked` / `done` / `idle` colour, else `dim`), the title button "`<space> : <label> ⌄`" (12px; the space and ⌄ `muted`, the label `foreground`) and "`n/m`" (11px, `dim`). A label is the program, " · ", then the terminal's title when it says something (an agent's session: not empty, not the address or program, not a path, no "@"; leading status glyph dropped), else its folder's name. On the right: "›" and a "put back" button (`raised`, 64×20).
   - **Bottom border:** 1px, `border`, or `accent` while the bar has the keyboard (then also an `accent` "← → panes  ↑ ↓ spaces" hint).
   - **Terminal:** below the bar, in the Herdr theme's background, foreground and 16 ANSI colours. It uses the layout's terminal font if installed system-wide, else SF Mono.
 
@@ -24,6 +24,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - ⌃⌥↑/↓ or ⌘⌥↑/↓ (or clicking the space name) move to the previous/next space that has a terminal, showing the first terminal of that space's shown tab.
   - Clicking the title bar gives it the keyboard; then plain ←/→ and ↑/↓ switch repeatedly and the bar keeps the keyboard across switches. Enter/Esc return the keyboard to the terminal.
   - The main window never moves: putting a terminal back has to focus its placeholder (which shows that space), so each switch notes the shown space, tab and focused pane first and selects them again after.
+  - Clicking the title opens a native menu: "Starred" first (if any, each as "`<space> : <label>`"), then a disabled heading per space on this computer and its terminal panes, tab by tab (indented 10px). Each row: a 6px status dot, the label (semibold for the one shown), and a ☆/★ button on the right (★ `systemYellow`) that stars or unstars without closing the menu. Clicking a row shows that pane, like the arrows do. Stars are terminal addresses kept in the app's UserDefaults (`starred`).
   - Dragging the bar moves the window.
   - ⌘⇧O, "put back", the close or minimise button (minimising would only hide it in the Dock), Ctrl+\ (detach) or the program ending all put it back.
 - **Agent status:** the dot and label follow it within 1.5s. The theme follows Herdr's theme too.
@@ -48,8 +49,8 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   2. `pane.focus {slot}`, then `terminal.keep {terminal, place: "right"}`; wait for the pane in `panes()`.
   3. `pane.swap {pane: back, target: slot}`, then `pane.close {slot}`, then `pane.focus {back}`.
 - **State:** `shared("stray")` holds `{terminal, slot, tab, overlay, float}`.
-- **Mod → app:** `.float/state.json` holds `{terminal, title, space, pos, count, status, theme: theme(), font, font_size, hc}`. `hc` is from `command -v hc`.
-- **App → mod:** `.float/cmd.json` holds `{cmd: next|prev|space-next|space-prev|in, id}`, read by `ctl` through `watchFolder`.
+- **Mod → app:** `.float/state.json` holds `{terminal, title, space, places: [{space, panes: [{terminal, label, status}]}], pos, count, status, theme: theme(), font, font_size, hc}`. `hc` is from `command -v hc`.
+- **App → mod:** `.float/cmd.json` holds `{cmd: next|prev|space-next|space-prev|show|in, id, terminal?}` (`show` carries the terminal to show), read by `ctl` through `watchFolder`.
 - **App** `mods/stray/app/` (Swift, SwiftPM, SwiftTerm `LocalProcessTerminalView`):
   - an `LSUIElement` app; it watches the `.float` folder and polls once a second as a backstop
   - one terminal view per terminal running `hc attach <t>`

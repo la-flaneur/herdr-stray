@@ -7,7 +7,7 @@
 //           "this pane is out grazing — press Y to put it back".
 //   "ctl"   invisible: while a pane is out in the Herdr Stray app (its own
 //           always-on-top macOS window, ~/Applications/Herdr Stray.app), takes
-//           that app's commands (next / prev / space-next / space-prev / in) from .float/cmd.json and
+//           that app's commands (next / prev / space-next / space-prev / show / in) from .float/cmd.json and
 //           keeps .float/state.json (which terminal, its label, the theme) current.
 //   "bar"   only without Herdr Stray: the title bar of an in-app window instead.
 //           Click it, then ← / → switch panes of that space, ↑ / ↓ switch spaces.
@@ -73,16 +73,49 @@ async function floatInstalled() {
   return (await readTextFile(`${FLOAT_APP()}/Contents/Info.plist`)) !== null;
 }
 
-/** What Herdr Stray shows: the terminal, its label and the current theme. */
+/** A terminal's label in the stray window: its program, then what it's about: the
+ *  title it set when that says something (an agent's session, "Fix login"), as
+ *  Herdr's agents list shows it, else its folder ("bash · herdr-stray"). */
+function titleOf(terminal) {
+  const info = termInfo(terminal);
+  const prog = info?.program?.name ?? terminal;
+  const raw = info?.title ?? "";
+  const live = raw.replace(/^[^\p{L}\p{N}~/]+/u, "").trim();  // drop a leading status glyph
+  const telling = live && live !== terminal && live !== prog && !/^[~/]/.test(live) && !live.includes("@") &&
+    live.toLowerCase() !== info?.program?.key;
+  if (telling) return `${prog} · ${live}`;
+  const folder = (info?.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
+  return `${prog}${folder ? ` · ${folder}` : ""}`;
+}
+
+/** Every space on this computer with its terminal panes, for the window's pane menu
+ *  (the placeholder stands for the stray). Other machines' terminals can't be attached. */
+function places(s) {
+  const all = panes();
+  return spaces()
+    .filter((sp) => !sp.machine)
+    .map((sp) => ({
+      space: sp.name,
+      panes: (sp.tabs ?? []).flatMap((tab) =>
+        all
+          .filter((p) => p.tab === tab.id)
+          .map((p) => (p.pane === s.slot ? s.terminal : p.terminal))
+          .filter(Boolean)
+          .map((t) => ({ terminal: t, label: titleOf(t), status: termInfo(t)?.status ?? null }))),
+    }))
+    .filter((pl) => pl.panes.length);
+}
+
+/** What Herdr Stray shows: the terminal, its label, where it can switch to and the theme. */
 function floatState(s) {
   if (!s?.terminal) return { terminal: null };
   const info = termInfo(s.terminal);
-  const folder = (info?.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
   const list = cycleList(s);
   const set = settings() ?? {};
   return {
     terminal: s.terminal,
-    title: `${info?.program?.name ?? s.terminal}${folder ? ` · ${folder}` : ""}`,
+    title: titleOf(s.terminal),
+    places: places(s),
     space: spaceOf(s.tab)?.name ?? null,
     pos: list.indexOf(s.terminal) + 1,
     count: list.length,
@@ -251,6 +284,13 @@ async function cycle(cx, step) {
   await switchTo(cx, s, list[(list.indexOf(s.terminal) + step + list.length) % list.length]);
 }
 
+/** Shows exactly `terminal` in the stray window (picked from its pane menu). */
+async function show(cx, terminal) {
+  const s = state();
+  if (!s || terminal === s.terminal || !panes().some((p) => p.terminal === terminal)) return;
+  await switchTo(cx, s, terminal);
+}
+
 /** Moves the stray window to the previous/next space that has a terminal: the one
  *  focused in that space's shown tab if it can tell, else that tab's first. */
 async function switchSpace(cx, step) {
@@ -354,6 +394,7 @@ export default class Stray extends View {
         else if (c.cmd === "prev") this.act(cx, (cx) => cycle(cx, -1));
         else if (c.cmd === "space-next") this.act(cx, (cx) => switchSpace(cx, 1));
         else if (c.cmd === "space-prev") this.act(cx, (cx) => switchSpace(cx, -1));
+        else if (c.cmd === "show" && c.terminal) this.act(cx, (cx) => show(cx, c.terminal));
         else if (c.cmd === "in") this.act(cx, (cx) => popIn(cx, { view: captureView() }));
       }
     });

@@ -4,7 +4,8 @@
 // ~/.config/herdr-app/mods/stray/.float/:
 //   state.json  written by the mod: which terminal to show, its label, theme.
 //               {"terminal": null} means "nothing popped out": the app quits.
-//   cmd.json    written here: {"cmd": "next" | "prev" | "in", "id": <unique>}.
+//   cmd.json    written here: {"cmd": "next" | "prev" | "space-next" | "space-prev" |
+//               "show" (with "terminal") | "in", "id": <unique>}.
 // The terminal itself is `hc attach <t>` (herdr-core's own viewer), so only
 // that one terminal is attached and the main Herdr window keeps the others.
 
@@ -18,10 +19,22 @@ let floatDir = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/"
 let statePath = floatDir + "/state.json"
 let cmdPath = floatDir + "/cmd.json"
 
+struct PaneRef: Decodable, Equatable {
+  var terminal: String
+  var label: String
+  var status: String?
+}
+
+struct Place: Decodable, Equatable {
+  var space: String
+  var panes: [PaneRef]
+}
+
 struct FloatState: Decodable, Equatable {
   var terminal: String?
   var title: String?
   var space: String?
+  var places: [Place]?
   var pos: Int?
   var count: Int?
   var status: String?
@@ -36,9 +49,12 @@ func readState() -> FloatState? {
   return try? JSONDecoder().decode(FloatState.self, from: data)
 }
 
-func sendCommand(_ cmd: String) {
+func sendCommand(_ cmd: String, terminal: String? = nil) {
   let id = String(DispatchTime.now().uptimeNanoseconds)
-  let body = "{\"cmd\":\"\(cmd)\",\"id\":\"\(id)\"}\n"
+  var obj = ["cmd": cmd, "id": id]
+  if let terminal { obj["terminal"] = terminal }
+  let data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data()
+  let body = (String(data: data, encoding: .utf8) ?? "") + "\n"
   try? FileManager.default.createDirectory(atPath: floatDir, withIntermediateDirectories: true)
   try? body.write(toFile: cmdPath, atomically: true, encoding: .utf8)
 }
@@ -128,19 +144,91 @@ final class HeaderView: NSView {
   }
 }
 
+// MARK: - Pane menu: spaces with their panes, starred ones on top
+
+/// Starred terminals, kept between pop-outs.
+let starKey = "starred"
+func starred() -> [String] { UserDefaults.standard.stringArray(forKey: starKey) ?? [] }
+func toggleStar(_ terminal: String) -> Bool {
+  var list = starred()
+  let on = !list.contains(terminal)
+  if on { list.append(terminal) } else { list.removeAll { $0 == terminal } }
+  UserDefaults.standard.set(list, forKey: starKey)
+  return on
+}
+
+/// One pane in the menu: click the row to show it, click the star to (un)star it
+/// without closing the menu.
+final class PaneRow: NSView {
+  let terminal: String
+  let onPick: (String) -> Void
+  private let text = NSTextField(labelWithString: "")
+  private let star = NSButton(frame: .zero)
+  private let dot = NSView()
+  private var hovered = false { didSet { needsDisplay = true; text.textColor = hovered ? .selectedMenuItemTextColor : .labelColor } }
+
+  init(terminal: String, label: String, current: Bool, isStarred: Bool, indent: CGFloat, status: NSColor?, width: CGFloat,
+       onPick: @escaping (String) -> Void) {
+    self.terminal = terminal
+    self.onPick = onPick
+    super.init(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+    dot.wantsLayer = true
+    dot.layer?.cornerRadius = 3
+    dot.layer?.backgroundColor = (status ?? .tertiaryLabelColor).cgColor
+    dot.frame = NSRect(x: 14 + indent, y: 9, width: 6, height: 6)
+    addSubview(dot)
+    text.stringValue = label
+    text.font = current ? .systemFont(ofSize: 13, weight: .semibold) : .systemFont(ofSize: 13)
+    text.lineBreakMode = .byTruncatingTail
+    text.frame = NSRect(x: 26 + indent, y: 3, width: width - 26 - indent - 34, height: 17)
+    addSubview(text)
+    star.isBordered = false
+    star.bezelStyle = .inline
+    star.target = self
+    star.action = #selector(flipStar)
+    star.toolTip = "Star: keep at the top"
+    star.frame = NSRect(x: width - 30, y: 2, width: 22, height: 20)
+    setStar(isStarred)
+    addSubview(star)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func setStar(_ on: Bool) {
+    star.attributedTitle = NSAttributedString(string: on ? "★" : "☆",
+      attributes: [.foregroundColor: on ? NSColor.systemYellow : NSColor.tertiaryLabelColor, .font: NSFont.systemFont(ofSize: 13)])
+  }
+  @objc private func flipStar() { setStar(toggleStar(terminal)) }
+
+  override func updateTrackingAreas() {
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+  }
+  override func mouseEntered(with event: NSEvent) { hovered = true }
+  override func mouseExited(with event: NSEvent) { hovered = false }
+  override func mouseUp(with event: NSEvent) {
+    if star.frame.contains(convert(event.locationInWindow, from: nil)) { return }
+    enclosingMenuItem?.menu?.cancelTracking()
+    onPick(terminal)
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    guard hovered else { return }
+    NSColor.selectedContentBackgroundColor.setFill()
+    NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 4, yRadius: 4).fill()
+  }
+}
+
 // MARK: - App
 
 final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, LocalProcessTerminalViewDelegate {
   var window: NSWindow!
   let header = HeaderView()
   let dot = NSView()
-  let label = NSTextField(labelWithString: "")
+  var titleButton: HeaderButton!
   let posLabel = NSTextField(labelWithString: "")
   let hint = NSTextField(labelWithString: "← → panes  ↑ ↓ spaces")
   var prevButton: HeaderButton!
   var nextButton: HeaderButton!
   var backButton: HeaderButton!
-  var spaceButton: HeaderButton!
   var termView: LocalProcessTerminalView?
   var shown: FloatState?
   var attached: String?
@@ -211,16 +299,16 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     prevButton = HeaderButton("‹") { sendCommand("prev") }
     nextButton = HeaderButton("›") { sendCommand("next") }
-    spaceButton = HeaderButton("") { sendCommand("space-next") }
-    spaceButton.toolTip = "Next space (⌃⌥↓)"
-    spaceButton.font = .systemFont(ofSize: 11)
-    spaceButton.lineBreakMode = .byTruncatingTail
-    spaceButton.translatesAutoresizingMaskIntoConstraints = false
+    titleButton = HeaderButton("") { [weak self] in self?.openPaneMenu() }
+    titleButton.toolTip = "Pick a pane"
+    titleButton.font = .systemFont(ofSize: 12)
+    titleButton.lineBreakMode = .byTruncatingTail
+    titleButton.alignment = .left
     backButton = HeaderButton("put back", bold: true) { [weak self] in self?.popBackIn() }
     dot.wantsLayer = true
     dot.layer?.cornerRadius = 3.5
     dot.translatesAutoresizingMaskIntoConstraints = false
-    for l in [label, posLabel, hint] {
+    for l in [posLabel, hint] {
       l.translatesAutoresizingMaskIntoConstraints = false
       l.lineBreakMode = .byTruncatingTail
       l.font = .systemFont(ofSize: 12)
@@ -228,32 +316,28 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     posLabel.font = .systemFont(ofSize: 11)
     hint.font = .systemFont(ofSize: 10)
     // When the window is narrow the bar gives way in this order: the hint, the n/m
-    // count, the pane's label, then the space name. The arrows and put back stay.
+    // count, then the title. The arrows and put back stay.
     hint.setContentCompressionResistancePriority(.init(200), for: .horizontal)
     posLabel.setContentCompressionResistancePriority(.init(220), for: .horizontal)
-    label.setContentCompressionResistancePriority(.init(240), for: .horizontal)
-    spaceButton.setContentCompressionResistancePriority(.init(245), for: .horizontal)
-    for v in [spaceButton!, prevButton!, dot, label, posLabel, hint, nextButton!, backButton!] as [NSView] { header.addSubview(v) }
+    titleButton.setContentCompressionResistancePriority(.init(240), for: .horizontal)
+    for v in [prevButton!, dot, titleButton!, posLabel, hint, nextButton!, backButton!] as [NSView] { header.addSubview(v) }
 
     NSLayoutConstraint.activate([
       header.topAnchor.constraint(equalTo: content.topAnchor),
       header.leadingAnchor.constraint(equalTo: content.leadingAnchor),
       header.trailingAnchor.constraint(equalTo: content.trailingAnchor),
       header.heightAnchor.constraint(equalToConstant: 30),
-      spaceButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 74),
-      spaceButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-      spaceButton.heightAnchor.constraint(equalToConstant: 20),
-      spaceButton.widthAnchor.constraint(lessThanOrEqualToConstant: 110),
-      prevButton.leadingAnchor.constraint(equalTo: spaceButton.trailingAnchor, constant: 2),
+      prevButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 74),
       prevButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
       prevButton.widthAnchor.constraint(equalToConstant: 20),
       dot.leadingAnchor.constraint(equalTo: prevButton.trailingAnchor, constant: 6),
       dot.centerYAnchor.constraint(equalTo: header.centerYAnchor),
       dot.widthAnchor.constraint(equalToConstant: 7),
       dot.heightAnchor.constraint(equalToConstant: 7),
-      label.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
-      label.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-      posLabel.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+      titleButton.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 4),
+      titleButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+      titleButton.heightAnchor.constraint(equalToConstant: 20),
+      posLabel.leadingAnchor.constraint(equalTo: titleButton.trailingAnchor, constant: 4),
       posLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
       hint.leadingAnchor.constraint(equalTo: posLabel.trailingAnchor, constant: 6),
       hint.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -298,6 +382,44 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   /// Hides the window at once, then asks the mod to put the pane back; the mod
   /// answers with {"terminal": null}, which quits. If it doesn't answer (Herdr not
   /// running), the window comes back so the pane isn't hidden away.
+  /// The pane menu under the title: starred panes first, then each space and its panes.
+  func openPaneMenu() {
+    guard let state = shown, let places = state.places, !places.isEmpty else { return }
+    let t = state.theme ?? [:]
+    let stars = starred()
+    let current = state.terminal
+    let pick: (String) -> Void = { terminal in if terminal != current { sendCommand("show", terminal: terminal) } }
+    let font = NSFont.systemFont(ofSize: 13)
+    func textWidth(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+    let allLabels = places.flatMap { pl in pl.panes.map { "\(pl.space) : \($0.label)" } }
+    let width = min(460, max(260, (allLabels.map(textWidth).max() ?? 0) + 26 + 16 + 40))
+    func row(_ p: PaneRef, label: String, indent: CGFloat) -> NSMenuItem {
+      let item = NSMenuItem()
+      item.view = PaneRow(terminal: p.terminal, label: label, current: p.terminal == current, isStarred: stars.contains(p.terminal),
+                          indent: indent, status: p.status.flatMap { t[$0] }.map { color($0, .tertiaryLabelColor) }, width: width, onPick: pick)
+      return item
+    }
+    func heading(_ title: String) -> NSMenuItem {
+      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      item.isEnabled = false
+      return item
+    }
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    let starredPanes = stars.compactMap { s in places.lazy.compactMap { pl in pl.panes.first { $0.terminal == s }.map { (pl, $0) } }.first }
+    if !starredPanes.isEmpty {
+      menu.addItem(heading("Starred"))
+      for (pl, p) in starredPanes { menu.addItem(row(p, label: "\(pl.space) : \(p.label)", indent: 0)) }
+      menu.addItem(.separator())
+    }
+    for (i, pl) in places.enumerated() {
+      if i > 0 { menu.addItem(.separator()) }
+      menu.addItem(heading(pl.space))
+      for p in pl.panes { menu.addItem(row(p, label: p.label, indent: 10)) }
+    }
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: titleButton.bounds.height + 4), in: titleButton)
+  }
+
   @objc func popBackIn() {
     window.orderOut(nil)
     sendCommand("in")
@@ -325,13 +447,16 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     header.fill = chrome
     header.focusColor = accent
     header.borderColor = color(t["border"], .separatorColor)
-    label.stringValue = state.title ?? terminal
-    label.textColor = fg
+    // "demo : bash · herdr-stray ⌄": click it for the pane menu.
+    let title = NSMutableAttributedString()
+    if let sp = state.space, !sp.isEmpty {
+      title.append(NSAttributedString(string: sp + " : ", attributes: [.foregroundColor: muted, .font: titleButton.font!]))
+    }
+    title.append(NSAttributedString(string: (state.title ?? terminal) + " ", attributes: [.foregroundColor: fg, .font: titleButton.font!]))
+    title.append(NSAttributedString(string: "⌄", attributes: [.foregroundColor: muted, .font: NSFont.systemFont(ofSize: 11)]))
+    titleButton.attributedTitle = title
     if let p = state.pos, let c = state.count, c > 1 { posLabel.stringValue = "\(p)/\(c)" } else { posLabel.stringValue = "" }
     posLabel.textColor = dim
-    let spaceName = (state.space ?? "").isEmpty ? "" : "\(state.space!) ⌄"
-    spaceButton.isHidden = spaceName.isEmpty
-    spaceButton.attributedTitle = NSAttributedString(string: spaceName, attributes: [.foregroundColor: muted, .font: spaceButton.font!])
     hint.textColor = accent
     hint.isHidden = !header.focused
     dot.layer?.backgroundColor = color(state.status.flatMap { t[$0] }, dim).cgColor
