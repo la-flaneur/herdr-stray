@@ -74,7 +74,7 @@ The two talk through two small files in `~/.config/herdr-app/mods/stray/.float/`
 - `state.json` (mod → app): which terminal to show, its label and the theme
 - `cmd.json` (app → mod): next, previous, show a given pane, or put back.
 
-**What it runs:** `open` (to start the window app), `hc keep` and `hc attach`, and `/bin/sh -c "command -v hc"` (to find `hc`). It reads and writes only its own `.float` folder. No network access, beyond the one-time SwiftTerm download during the build.
+**What it runs:** `open` (to start the window app, which then stays running hidden between pop-outs so they show instantly; it quits after 30 minutes unused), `hc keep` and `hc attach`, and `/bin/sh -c "command -v hc"` (to find `hc`). It reads and writes only its own `.float` folder. No network access, beyond the one-time SwiftTerm download during the build.
 
 ## Uninstall
 

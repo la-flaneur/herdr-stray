@@ -38,19 +38,20 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
   - `slot`: the placeholder pane.
   - `ctl`: an invisible 2×2px `kind: "window"` overlay (key `stray-window`, `keep: true`) that takes the app's commands while a pane is out.
   - `bar`: only when the app isn't installed; an in-app window fallback with the same title bar.
-- **Pop out:**
-  1. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`, then `pane.rename` to the replaced pane's header text (name, two spaces, folder).
-  2. `pane.swap {pane: slot, target: pane}`, so the slot comes first.
-  3. `terminal.park {terminal}`, then `hc keep <t>` (park turns keep off).
-  4. Write `.float/state.json`, then `open -g -a "~/Applications/Herdr Stray.app" --args <.float dir>`.
-  5. Open `ctl`.
+- **Pop out** (each layout step waits until `panes()` shows the last one, polling every 16ms):
+  1. Write `.float/state.json` first, so the window attaches while Herdr is still rearranging (attaching to a terminal Herdr still shows is fine). Run `open -g -a "~/Applications/Herdr Stray.app" --args <.float dir>` only when the app's heartbeat (`.float/alive`, epoch ms, rewritten every second) is older than 2.5s, and don't wait for it.
+  2. `pane.split {pane, direction: "right", mod: "stray", props: {role: "slot", terminal}}`.
+  3. `pane.swap {pane: slot, target: pane}`, so the slot comes first.
+  4. `terminal.park {terminal}`, then `pane.rename` to the replaced pane's header text (name, two spaces, folder), resent until it sticks.
+  5. Save the shared state, write `state.json` again with the slot, open `ctl`, then `hc keep <t>` (park turns keep off).
 - **Put back:**
-  1. Write `{"terminal": null}` (the app quits).
+  1. Write `{"terminal": null}`: the app hides and lets go of the terminal but keeps running, so the next pop-out shows at once. It quits after 30 minutes hidden; ⌘Q puts the pane back, then quits.
   2. `pane.focus {slot}`, then `terminal.keep {terminal, place: "right"}`; wait for the pane in `panes()`.
   3. `pane.swap {pane: back, target: slot}`, then `pane.close {slot}`, then `pane.focus {back}`.
 - **State:** `shared("stray")` holds `{terminal, slot, tab, overlay, float}`.
 - **Mod → app:** `.float/state.json` holds `{terminal, title, space, places: [{space, panes: [{terminal, label, status}]}], pos, count, status, theme: theme(), font, font_size, hc}`. `hc` is from `command -v hc`.
-- **App → mod:** `.float/cmd.json` holds `{cmd: next|prev|space-next|space-prev|show|in, id, terminal?}` (`show` carries the terminal to show), read by `ctl` through `watchFolder`.
+- **App → mod:** `.float/cmd.json` holds `{cmd: next|prev|space-next|space-prev|show|in, id, terminal?}` (`show` carries the terminal to show), read by `ctl` through `watchFolder`. Commands run one at a time. Presses that arrive during a switch wait: repeated ←/→ (or ↑/↓) add up into one move, and any other command replaces what's waiting.
+- **Switch:** write `state.json` with the next terminal first (the window shows it straight away), then put the old one back and pop the new one out. The view restore runs in the background, so the next switch can start at once (it stops the restore). A switch that starts while another is settling aims for the view from before the first one, not wherever the last switch left the window.
 - **App** `mods/stray/app/` (Swift, SwiftPM, SwiftTerm `LocalProcessTerminalView`):
   - an `LSUIElement` app; it watches the `.float` folder and polls once a second as a backstop
   - one terminal view per terminal running `hc attach <t>`
@@ -75,7 +76,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 ## Done when
 
 - ⌘⇧O on a pane: a floating window shows that terminal above other apps (window layer 3). The placeholder fills exactly the pane's old spot and size, and no other pane changes size or garbles.
-- Y on the placeholder: the terminal returns to the same spot and width, and the floating window quits.
+- Y on the placeholder: the terminal returns to the same spot and width, and the floating window disappears at once.
 - ⌃⌥→ in the window shows the next pane of the space ("3/4"); the previous one is back in its own spot. ⌃⌥↓ shows a pane of the next space. While doing either from another space, the main window's shown space and focused pane don't change.
 - Resize the window, put it back, pop it out again: same size and position.
 - Force-quitting the app and reopening it keeps the pane popped out and re-attached.

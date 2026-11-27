@@ -3,7 +3,9 @@
 // Driven by the Herdr "stray" mod through two files in
 // ~/.config/herdr-app/mods/stray/.float/:
 //   state.json  written by the mod: which terminal to show, its label, theme.
-//               {"terminal": null} means "nothing popped out": the app quits.
+//               {"terminal": null} means "nothing popped out": the app hides and
+//               lets go of the terminal, but keeps running so the next pop-out is
+//               instant (it quits after 30 minutes hidden, or if the folder goes).
 //   cmd.json    written here: {"cmd": "next" | "prev" | "space-next" | "space-prev" |
 //               "show" (with "terminal") | "in", "id": <unique>}.
 // The terminal itself is `hc attach <t>` (herdr-core's own viewer), so only
@@ -18,6 +20,9 @@ let floatDir = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/"
   ?? home + "/.config/herdr-app/mods/stray/.float"
 let statePath = floatDir + "/state.json"
 let cmdPath = floatDir + "/cmd.json"
+/// Rewritten every second while the app runs, so the mod knows it needn't start it.
+let alivePath = floatDir + "/alive"
+func beat() { try? String(Int(Date().timeIntervalSince1970 * 1000)).write(toFile: alivePath, atomically: true, encoding: .utf8) }
 
 struct PaneRef: Decodable, Equatable {
   var terminal: String
@@ -428,9 +433,14 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   var frameRestored = false
   var attachedAt = Date.distantPast
   var retried = false
+  /// Put back was clicked: stay hidden until the mod answers, even if a label update lands first.
+  var hiding = false
+  var restingSince: Date?
+  var quitWhenPutBack = false
   let frameKey = "windowFrame"
 
   func applicationDidFinishLaunching(_ note: Notification) {
+    beat()
     guard let state = readState(), state.terminal != nil else { return quit() }
     buildMenu()
     buildWindow()
@@ -581,10 +591,13 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   /// answers with {"terminal": null}, which quits. If it doesn't answer (Herdr not
   /// running), the window comes back so the pane isn't hidden away.
   @objc func popBackIn() {
+    hiding = true
+    picker.close()
     window.orderOut(nil)
     sendCommand("in")
     DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-      guard let self, !self.quitting, readState()?.terminal != nil else { return }
+      guard let self, !self.quitting, self.hiding, readState()?.terminal != nil else { return }
+      self.hiding = false
       self.window.orderFrontRegardless()
     }
   }
@@ -592,7 +605,7 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   // MARK: state
 
   func apply(_ state: FloatState) {
-    guard let terminal = state.terminal else { return quit() }
+    guard let terminal = state.terminal else { return rest() }
     let t = state.theme ?? [:]
     let bg = color(t["background"], .black)
     let fg = color(t["foreground"], .white)
@@ -628,9 +641,11 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     backButton.attributedTitle = NSAttributedString(string: "put back", attributes: [.foregroundColor: fg, .font: backButton.font!])
     window.title = state.title ?? terminal
 
-    if attached != terminal { attach(terminal, state: state) }
+    if attached != terminal { hiding = false; attach(terminal, state: state) }
     else if let v = termView { style(v, state) }
     shown = state
+    restingSince = nil
+    if !window.isVisible && !hiding { window.orderFrontRegardless() }
   }
 
   func style(_ v: LocalProcessTerminalView, _ state: FloatState) {
@@ -705,7 +720,12 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       watcher = src
     }
     Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-      MainActor.assumeIsolated { self?.reload() }  // scheduled on the main run loop
+      MainActor.assumeIsolated {  // scheduled on the main run loop
+        guard let self else { return }
+        beat()
+        self.reload()
+        if let r = self.restingSince, Date().timeIntervalSince(r) > 30 * 60 { self.quit() }
+      }
     }
   }
 
@@ -741,9 +761,27 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     if state != shown { apply(state) }
   }
 
+  /// Nothing popped out: hide and let go of the terminal, but keep running.
+  func rest() {
+    picker.close()
+    window.orderOut(nil)
+    if let v = termView {
+      v.processDelegate = nil
+      v.terminate()
+      v.removeFromSuperview()
+    }
+    termView = nil
+    attached = nil
+    shown = nil
+    hiding = false
+    if restingSince == nil { restingSince = Date() }
+    if quitWhenPutBack { quit() }
+  }
+
   func quit() {
     if quitting { return }
     quitting = true
+    try? FileManager.default.removeItem(atPath: alivePath)
     saveFrame()
     UserDefaults.standard.synchronize()
     termView?.processDelegate = nil
@@ -790,8 +828,9 @@ final class FloatController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if quitting { return .terminateNow }
-    popBackIn()  // the mod answers with {"terminal": null}, which quits for real
+    if quitting || attached == nil { return .terminateNow }
+    quitWhenPutBack = true
+    popBackIn()  // the mod answers with {"terminal": null}; then it quits for real
     return .terminateCancel
   }
 

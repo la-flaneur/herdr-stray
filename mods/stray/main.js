@@ -44,10 +44,10 @@ const state = () => shared(KEY) ?? null;
 const termInfo = (address) => terminals().find((t) => t.address === address);
 
 async function waitFor(cx, pred, ms = 4000) {
-  for (let waited = 0; waited < ms; waited += 50) {
+  for (let waited = 0; waited < ms; waited += 16) {
     const v = pred();
     if (v) return v;
-    await cx.sleep(50);
+    await cx.sleep(16);  // about a frame: each layout step shows within one or two
   }
   return pred();
 }
@@ -100,8 +100,10 @@ function openWindow(terminal) {
   });
 }
 
+let floatKnown = null;
 async function floatInstalled() {
-  return (await readTextFile(`${FLOAT_APP()}/Contents/Info.plist`)) !== null;
+  if (floatKnown === null) floatKnown = (await readTextFile(`${FLOAT_APP()}/Contents/Info.plist`)) !== null;
+  return floatKnown;
 }
 
 /** A terminal's label in the stray window: its program, then what it's about: the
@@ -158,6 +160,17 @@ function floatState(s) {
   };
 }
 
+/** Tells Herdr Stray to show `s.terminal` now, starting the app if it isn't running
+ *  (it stays running, hidden, between pop-outs). */
+async function showInWindow(s) {
+  await findHc();
+  await writeFloat(floatState(s));
+  // Started only when it isn't running (it leaves a heartbeat every second). The app
+  // is told where these files are (Herdr's home may be HERDR_APP_HOME). Not awaited.
+  const beat = Number((await readTextFile(`${FLOAT_DIR()}/alive`)) ?? 0);
+  if (!(Date.now() - beat < 2500)) exec("open", ["-g", "-a", FLOAT_APP(), "--args", FLOAT_DIR()]).catch(() => {});
+}
+
 async function writeFloat(obj) {
   const json = JSON.stringify(obj);
   if (json === lastFloatJson) return;
@@ -198,6 +211,10 @@ async function popOut(cx, terminal, reuse = null) {
 async function popOutSteps(cx, terminal, reuse) {
   const pane = panes().find((p) => p.terminal === terminal);
   if (!pane) throw new Error(`${terminal} has no pane`);
+  viewGen++;  // a view restore still running from an earlier switch stops here
+  // The window shows the terminal straight away; the layout catches up behind it.
+  const float = await floatInstalled();
+  if (float) await showInWindow({ terminal, slot: null, tab: pane.tab });
   const before = new Set(panes().map((p) => p.pane));
   run("pane.split", { pane: pane.pane, direction: "right", mod: "stray", props: { role: "slot", terminal } });
   const slot = await waitFor(cx, () => panes().find((p) => p.mod === "stray" && !before.has(p.pane)));
@@ -220,13 +237,7 @@ async function popOutSteps(cx, terminal, reuse) {
   // State first: the window's bar checks it when it starts.
   const base = { terminal, slot: slot.pane, tab: pane.tab };
   setShared(KEY, base);
-  const float = await floatInstalled();
-  if (float) {
-    await findHc();
-    await writeFloat(floatState(base));
-    // The app is told where these files are (Herdr's home may be HERDR_APP_HOME).
-    await exec("open", ["-g", "-a", FLOAT_APP(), "--args", FLOAT_DIR()]);
-  }
+  if (float) await writeFloat(floatState(base));
   // Opened last: when this runs inside the window being replaced, it ends here.
   const overlay = float ? reuse ?? openCtl() : openWindow(terminal);
   setShared(KEY, { ...state(), overlay, float });
@@ -247,6 +258,7 @@ async function popIn(cx, opts = {}) {
 }
 
 async function popInSteps(cx, { keepWindow = false, view = null } = {}) {
+  viewGen++;
   const s = state();
   if (!s) return null;
   // Herdr Stray lets go of the terminal first, so Herdr's pane is its only viewer.
@@ -270,7 +282,7 @@ async function popInSteps(cx, { keepWindow = false, view = null } = {}) {
     finish(s, keepWindow);
     if (slotPane) await closePane(cx, s.slot);
   }
-  if (view) await restoreView(cx, view);
+  if (view) await restoreView(cx, view, ++viewGen);
   return s;
 }
 
@@ -308,27 +320,51 @@ function captureView() {
   return { space: sp?.id, tab: sp?.tabs.find((t) => t.active)?.id, pane };
 }
 
+/** Bumped by every pop-out, put-back and switch: a view restore from an earlier
+ *  one stops, so it can't move focus while the next one places a pane. */
+let viewGen = 0;
+
+/** Where the main window was before a switch moved it, until a restore has put it
+ *  back and seen it stay. A switch that starts while the last one is still settling
+ *  aims for this, not for wherever the last switch left the window. */
+let homeView = null;
+const viewToRestore = () => homeView ?? captureView();
+
 /** Puts the main window back on `v`. Herdr can apply a focus from the switch a
- *  moment later, so it keeps checking for a while and selects `v` again if moved. */
-async function restoreView(cx, v) {
+ *  moment later, so it keeps watching (up to a second, stopping once it has stayed
+ *  put for a third of one) and selects `v` again if moved. */
+async function restoreView(cx, v, gen) {
   if (!v?.space) return;
-  for (let i = 0; i < 8; i++) {
+  let calm = 0;
+  for (let i = 0; i < 20 && calm < 6 && gen === viewGen; i++) {
     const shown = spaces().find((x) => x.active);
     const moved = shown?.id !== v.space || (v.tab && shown?.tabs.find((t) => t.active)?.id !== v.tab);
     if (moved || i === 0) {
+      calm = 0;
       run("space.select", { id: v.space });
       if (v.tab && spaces().some((x) => x.tabs.some((t) => t.id === v.tab))) run("tab.select", { id: v.tab });
       if (v.pane && panes().some((p) => p.pane === v.pane)) run("pane.focus", { pane: v.pane });
-    }
-    await cx.sleep(200);
+    } else calm++;
+    await cx.sleep(50);
   }
+  if (gen === viewGen && homeView === v) homeView = null;  // settled
 }
 
 async function switchTo(cx, s, next) {
-  const view = captureView();
+  working++;
+  try { await switchSteps(cx, s, next); } finally { working--; }
+}
+
+async function switchSteps(cx, s, next) {
+  const view = (homeView = viewToRestore());
+  // The window shows the next terminal at once; Herdr's layout follows.
+  const tab = panes().find((p) => p.terminal === next)?.tab;
+  if (s.float && tab) await showInWindow({ terminal: next, slot: null, tab });
   await popIn(cx, { keepWindow: true });
   await popOut(cx, next, s.float ? s.overlay : null);
-  await restoreView(cx, view);
+  // In the background: the next switch can start at once (and stops this).
+  const gen = ++viewGen;
+  cx.spawn(async (cx) => restoreView(cx, view, gen));
 }
 
 /** Shows the previous/next terminal of the placeholder's space in the stray window. */
@@ -337,7 +373,9 @@ async function cycle(cx, step) {
   if (!s) return;
   const list = cycleList(s);
   if (list.length < 2) return;
-  await switchTo(cx, s, list[(list.indexOf(s.terminal) + step + list.length) % list.length]);
+  const n = list.length;
+  if (step % n === 0) return;  // → then ← (or a full lap): nothing to do
+  await switchTo(cx, s, list[(((list.indexOf(s.terminal) + step) % n) + n) % n]);
 }
 
 /** Shows exactly `terminal` in the stray window (picked from its pane menu). */
@@ -364,7 +402,9 @@ async function switchSpace(cx, step) {
   const here = spaceOf(s.tab)?.id;
   const list = spaces().filter((sp) => sp.id === here || firstIn(sp));
   if (list.length < 2) return;
-  const sp = list[(list.findIndex((x) => x.id === here) + step + list.length) % list.length];
+  const n = list.length;
+  if (step % n === 0) return;
+  const sp = list[(((list.findIndex((x) => x.id === here) + step) % n) + n) % n];
   const next = firstIn(sp);
   if (next) await switchTo(cx, s, next);
 }
@@ -434,7 +474,9 @@ export default class Stray extends View {
     // Label, status and theme changes go to the app as they happen.
     cx.timer.every(1500, (cx) => {
       const s = state();
-      if (s?.float) writeFloat(floatState(s)).catch(() => {});
+      // Not mid-switch: the shared state still names the old terminal until the
+      // switch is done, and writing it would flip the window back for a moment.
+      if (s?.float && !working) writeFloat(floatState(s)).catch(() => {});
       cx.spawn(async (cx) => closeOrphans(cx));
     });
     cx.spawn(async (cx) => {
@@ -447,12 +489,12 @@ export default class Stray extends View {
         const c = await readCmd();
         if (!c || c.id === last) continue;
         last = c.id;
-        if (c.cmd === "next") this.act(cx, (cx) => cycle(cx, 1));
-        else if (c.cmd === "prev") this.act(cx, (cx) => cycle(cx, -1));
-        else if (c.cmd === "space-next") this.act(cx, (cx) => switchSpace(cx, 1));
-        else if (c.cmd === "space-prev") this.act(cx, (cx) => switchSpace(cx, -1));
-        else if (c.cmd === "show" && c.terminal) this.act(cx, (cx) => show(cx, c.terminal));
-        else if (c.cmd === "in") this.act(cx, (cx) => popIn(cx, { view: captureView() }));
+        if (c.cmd === "next") this.queue(cx, "step", 1);
+        else if (c.cmd === "prev") this.queue(cx, "step", -1);
+        else if (c.cmd === "space-next") this.queue(cx, "space", 1);
+        else if (c.cmd === "space-prev") this.queue(cx, "space", -1);
+        else if (c.cmd === "show" && c.terminal) this.queue(cx, "show", c.terminal);
+        else if (c.cmd === "in") this.queue(cx, "in", null);
       }
     });
   }
@@ -468,6 +510,7 @@ export default class Stray extends View {
         // On the placeholder, or typing in the popout window itself: pop back in.
         if (s && (f?.pane === s.slot || f?.terminal === s.terminal || !f?.terminal)) await popIn(cx);
         else if (f?.terminal) {
+          homeView = null;  // started from the main window: it's where the person is
           if (s) await popIn(cx, { keepWindow: true });
           await popOut(cx, f.terminal);
         }
@@ -475,6 +518,31 @@ export default class Stray extends View {
         fail(e);
       }
       if (overlay) closeOverlay(overlay);
+    });
+  }
+
+  /** The window's commands, one switch at a time. Presses that arrive during a
+   *  switch aren't dropped: repeated ←/→ (or ↑/↓) add up into one move, a pick or
+   *  put back replaces what's waiting. */
+  queue(cx, kind, value) {
+    const p = this.pending;
+    this.pending = p && p.kind === kind && (kind === "step" || kind === "space") ? { kind, value: p.value + value } : { kind, value };
+    if (this.draining) return;
+    this.draining = true;
+    cx.spawn(async (cx) => {
+      while (this.pending) {
+        const { kind, value } = this.pending;
+        this.pending = null;
+        try {
+          if (kind === "step") await cycle(cx, value);
+          else if (kind === "space") await switchSpace(cx, value);
+          else if (kind === "show") await show(cx, value);
+          else if (kind === "in") await popIn(cx, { view: (homeView = viewToRestore()) });
+        } catch (e) {
+          fail(e);
+        }
+      }
+      this.draining = false;
     });
   }
 
