@@ -1,1 +1,9 @@
-{ "place": "none", "title": "Stray: pop out pane", "focusable": true, "overlay": { "kind": "popup", "width": 1, "height": 1, "frame": "none" } }
+{
+  "place": "none",
+  "title": "Stray: pop out pane",
+  "focusable": true,
+  "overlay": { "kind": "popup", "width": 1, "height": 1, "frame": "none" },
+  "palette": [
+    { "title": "Go stray", "command": "mod.open", "args": { "name": "stray" }, "words": "pop out float floating window stray put back" }
+  ]
+}

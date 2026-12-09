@@ -17,7 +17,7 @@ Pops one pane out of Herdr into its own small macOS window that floats above eve
 
 ## How it behaves
 
-- **⌘⇧O** (`mod.open:stray`) on a terminal pane pops it out. On the placeholder, or with nothing popped out and no terminal focused, it puts the pane back. One pane at a time: popping out another puts the first back.
+- **⌘⇧O** (`mod.open:stray`), or **Go stray** in the command palette (`mod.json` `palette` entry, same command), on a terminal pane pops it out. On the placeholder, or with nothing popped out and no terminal focused, it puts the pane back. One pane at a time: popping out another puts the first back.
 - **Y** on the placeholder (after clicking it) or its button puts it back. The terminal returns to exactly the placeholder's spot and size, and gets the keyboard.
 - **In the floating window:**
   - ⌃⌥←/→ or ⌘⌥←/→ switch to the previous/next terminal pane of the placeholder's space: its tabs in order, each in layout order, wrapping. The old one goes back; the new one's spot becomes the placeholder.

@@ -50,6 +50,7 @@ If ⌘⇧O is already taken, the installer leaves it alone and tells you. Bind a
 | Where | Key | Does |
 |---|---|---|
 | Herdr, on a pane | **⌘⇧O** | Pop it out |
+| Herdr, on a pane | Command palette (**⌘⇧P**) → **Go stray** | Pop it out (same as ⌘⇧O) |
 | Herdr, on the placeholder | **Y** (click it first) or **⌘⇧O** | Put it back |
 | Floating window, anywhere | **⌃⌥← / ⌃⌥→**, or **⌘⌥← / ⌘⌥→** | Show the previous / next pane of that space (all its tabs) |
 | Floating window, anywhere | **⌃⌥↑ / ⌃⌥↓**, or **⌘⌥↑ / ⌘⌥↓** | Show a pane from the previous / next space |
