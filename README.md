@@ -1,8 +1,6 @@
-# herdr-stray
+# herdr-stray, because why keep panes locked in the pen?
 
-Pops a [Herdr](https://herdr.dev) pane out into its own little window that floats on top of everything. I use it to keep an agent in the corner while I look at the site it's changing.
-
-Its spot in Herdr waits for it until you put it back.
+Pops a [Herdr](https://herdr.dev) pane out into its own little window that floats on top of everything. Write commands while looking at your project, even on a tiny laptop screen. 
 
 <!-- ![herdr-stray](preview.png) -->
 
@@ -18,7 +16,7 @@ cd herdr-stray
 
 This copies the mod into Herdr, binds ⌘⇧O if it's free and builds `~/Applications/Herdr Stray.app`. The first build takes about a minute.
 
-## Keys
+## Shortcuts!
 
 - ⌘⇧O pops out the pane you're on (or "Go stray" in the command palette). Press it again to put it back.
 - ⌃⌥← / → switches to the previous or next pane.
@@ -27,7 +25,7 @@ This copies the mod into Herdr, binds ⌘⇧O if it's free and builds `~/Applica
 
 ## How it works
 
-Herdr mods can't open real macOS windows, so a small Swift app runs `hc attach` on just that one terminal. The mod parks the terminal and leaves a placeholder where it was. Nothing else in Herdr gets resized. [RECIPE.md](RECIPE.md) has the details.
+Herdr mods can't open real macOS windows, and content is confined to the herdr window size, so a small Swift app runs `hc attach` on just the terminal you want.  Herdr-stray parks the terminal and leaves a placeholder where it was, reminding you there's a pane out exploring. Nothing else in Herdr gets resized. [RECIPE.md](RECIPE.md) has the details.
 
 ## Uninstall
 
