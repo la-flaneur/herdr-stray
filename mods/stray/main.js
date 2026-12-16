@@ -9,10 +9,8 @@
 //           always-on-top macOS window, ~/Applications/Herdr Stray.app), takes
 //           that app's commands (next / prev / space-next / space-prev / show / in) from .float/cmd.json and
 //           keeps .float/state.json (which terminal, its label, the theme) current.
-//   "bar"   only without Herdr Stray: the title bar of an in-app window instead.
-//           Click it, then ← / → switch panes of that space, ↑ / ↓ switch spaces.
 //
-// State is shared("stray"): { terminal, slot, tab, overlay, float }. One pane at a time.
+// State is shared("stray"): { terminal, slot, tab, overlay }. One pane at a time.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -81,23 +79,6 @@ async function closeOrphans(cx) {
     if (working) return;
     await closePane(cx, p.pane);
   }
-}
-
-function openWindow(terminal) {
-  return openOverlay({
-    kind: "window",
-    key: WINDOW,
-    keep: true,
-    width: 0.46,
-    height: 0.56,
-    layout: {
-      type: "column",
-      children: [
-        { type: "block", size: { px: 30 }, content: { mod: "stray", props: { role: "bar", terminal } } },
-        { type: "block", content: { terminal } },
-      ],
-    },
-  });
 }
 
 let floatKnown = null;
@@ -200,7 +181,7 @@ function headerText(p) {
   return folder ? `${name}  ${folder}` : name;
 }
 
-/** Moves `terminal`'s pane out (Herdr Stray, else an in-app window); a placeholder keeps its spot.
+/** Moves `terminal`'s pane out into Herdr Stray; a placeholder keeps its spot.
  *  `reuse`: the controller window already open (when switching panes). */
 async function popOut(cx, terminal, reuse = null) {
   working++;
@@ -211,10 +192,10 @@ async function popOut(cx, terminal, reuse = null) {
 async function popOutSteps(cx, terminal, reuse) {
   const pane = panes().find((p) => p.terminal === terminal);
   if (!pane) throw new Error(`${terminal} has no pane`);
+  if (!(await floatInstalled())) throw new Error("Herdr Stray.app isn't installed: run ./install.sh from the herdr-stray folder");
   viewGen++;  // a view restore still running from an earlier switch stops here
   // The window shows the terminal straight away; the layout catches up behind it.
-  const float = await floatInstalled();
-  if (float) await showInWindow({ terminal, slot: null, tab: pane.tab });
+  await showInWindow({ terminal, slot: null, tab: pane.tab });
   const before = new Set(panes().map((p) => p.pane));
   run("pane.split", { pane: pane.pane, direction: "right", mod: "stray", props: { role: "slot", terminal } });
   const slot = await waitFor(cx, () => panes().find((p) => p.mod === "stray" && !before.has(p.pane)));
@@ -234,13 +215,13 @@ async function popOutSteps(cx, terminal, reuse) {
     run("pane.rename", { pane: slot.pane, name });
     if (await waitFor(cx, () => panes().find((p) => p.pane === slot.pane)?.name === name, 800)) break;
   }
-  // State first: the window's bar checks it when it starts.
+  // State first: the controller checks it when it starts.
   const base = { terminal, slot: slot.pane, tab: pane.tab };
   setShared(KEY, base);
-  if (float) await writeFloat(floatState(base));
+  await writeFloat(floatState(base));
   // Opened last: when this runs inside the window being replaced, it ends here.
-  const overlay = float ? reuse ?? openCtl() : openWindow(terminal);
-  setShared(KEY, { ...state(), overlay, float });
+  const overlay = reuse ?? openCtl();
+  setShared(KEY, { ...state(), overlay });
   // Parking turns off core recovery; a popped-out agent should still survive a crash.
   exec("hc", ["keep", terminal]).catch(() => {});
 }
@@ -265,7 +246,7 @@ async function popInSteps(cx, { keepWindow = false, view = null, stay = null } =
   const s = state();
   if (!s) return null;
   // Herdr Stray lets go of the terminal first, so Herdr's pane is its only viewer.
-  if (!keepWindow && s.float) await writeFloat({ terminal: null });
+  if (!keepWindow) await writeFloat({ terminal: null });
   const alive = !!termInfo(s.terminal) && termInfo(s.terminal).state !== "finished";
   const slotPane = panes().find((p) => p.pane === s.slot);
   if (alive && !panes().some((p) => p.terminal === s.terminal)) {
@@ -372,9 +353,9 @@ async function switchSteps(cx, s, next) {
   const view = (homeView = viewToRestore());
   // The window shows the next terminal at once; Herdr's layout follows.
   const tab = panes().find((p) => p.terminal === next)?.tab;
-  if (s.float && tab) await showInWindow({ terminal: next, slot: null, tab });
+  if (tab) await showInWindow({ terminal: next, slot: null, tab });
   await popIn(cx, { keepWindow: true, stay: view });
-  await popOut(cx, next, s.float ? s.overlay : null);
+  await popOut(cx, next, s.overlay);
   // In the background: the next switch can start at once (and stops this).
   const gen = ++viewGen;
   cx.spawn(async (cx) => restoreView(cx, view, gen));
@@ -446,26 +427,11 @@ export default class Stray extends View {
     this.handle = cx.focus_handle();
     if (this.role === "trigger") return this.trigger(cx);
     if (this.role === "ctl") return this.controller(cx);
-    if (this.role === "bar") {
-      const s = state();
-      const overlay = props()?.overlay;
-      if (s && s.terminal === props()?.terminal && overlay && s.overlay !== overlay) setShared(KEY, { ...s, overlay });
-      // A window left over from an old popout (state gone or moved on) closes itself.
-      if (!checking() && overlay && (!s || s.terminal !== props()?.terminal)) cx.timer.after(0, () => closeOverlay(overlay));
-    }
-    // Key commands ("stray.next" etc. in keys.json) reach every shown copy:
-    // the bar acts on them, the placeholder only takes the keyboard.
+    // The placeholder takes the keyboard when asked to.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
         if (this.role === "slot" && c === "focus") this.handle.focus();
-        if (this.role === "bar") {
-          if (c === "next") this.act(cx, (cx) => cycle(cx, 1));
-          else if (c === "prev") this.act(cx, (cx) => cycle(cx, -1));
-          else if (c === "in") this.act(cx, (cx) => popIn(cx));
-          else if (c === "close") closeOverlay(props().overlay);
-          else if (c === "focus") this.handle.focus();
-        }
         cx.notify();
       }
     });
@@ -474,7 +440,7 @@ export default class Stray extends View {
   controller(cx) {
     const overlay = props()?.overlay;
     if (checking()) return;
-    if (!state()?.float) {
+    if (!state()) {
       cx.timer.after(0, () => overlay && closeOverlay(overlay));
       return;
     }
@@ -489,7 +455,7 @@ export default class Stray extends View {
       const s = state();
       // Not mid-switch: the shared state still names the old terminal until the
       // switch is done, and writing it would flip the window back for a moment.
-      if (s?.float && !working) writeFloat(floatState(s)).catch(() => {});
+      if (s && !working) writeFloat(floatState(s)).catch(() => {});
       cx.spawn(async (cx) => closeOrphans(cx));
     });
     cx.spawn(async (cx) => {
@@ -576,7 +542,6 @@ export default class Stray extends View {
 
   render(cx) {
     if (this.role === "slot") return this.renderSlot(cx);
-    if (this.role === "bar") return this.renderBar(cx);
     return div();
   }
 
@@ -632,71 +597,5 @@ export default class Stray extends View {
           .child(this.busy ? "Putting back…" : ended ? "clear this spot" : "put back"),
       )
       .child(div().text_size(11).text_color(t.dim).child(this.handle.is_focused() ? "" : "click here first, then press Y"));
-  }
-
-  renderBar(cx) {
-    const t = theme();
-    const address = props()?.terminal;
-    const info = termInfo(address);
-    const s = state();
-    const list = s ? cycleList(s) : [];
-    const pos = list.indexOf(address);
-    const focusedBar = this.handle.is_focused();
-    const status = info?.status;
-    const dot = status && t[status] ? t[status] : t.dim;
-    const folder = (info?.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
-    const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, label, onClick, strong) =>
-      h_flex()
-        .id(id)
-        .h(20)
-        .px(strong ? 8 : 6)
-        .items_center()
-        .rounded(5)
-        .text_size(11)
-        .cursor_pointer()
-        .text_color(strong ? t.foreground : t.muted)
-        .when(strong, (el) => el.bg(t.raised))
-        .hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", stop)
-        .on_click((_e, cx) => onClick(cx))
-        .child(label);
-
-    return h_flex()
-      .id("popout-bar")
-      .track_focus(this.handle)
-      .on_mouse_down("left", (_e, cx) => { this.handle.focus(); cx.notify(); })
-      .on_key_down((e, cx) => {
-        if (e.key === "left") this.act(cx, (cx) => cycle(cx, -1));
-        else if (e.key === "right") this.act(cx, (cx) => cycle(cx, 1));
-        else if (e.key === "up") this.act(cx, (cx) => switchSpace(cx, -1));
-        else if (e.key === "down") this.act(cx, (cx) => switchSpace(cx, 1));
-        else if (e.key === "enter" || e.key === "escape") run("pane.focus", { terminal: address });
-        else return;
-        cx.stop_propagation();
-      })
-      .size_full()
-      .px(6)
-      .gap(4)
-      .items_center()
-      .bg(t.chrome)
-      .border_b_1()
-      .border_color(focusedBar ? t.accent : t.border)
-      .text_size(12)
-      .child(button("popout-prev", "‹", (cx) => this.act(cx, (cx) => cycle(cx, -1))))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(6)
-          .items_center()
-          .child(div().size(7).rounded(4).flex_none().bg(dot))
-          .child(div().truncate().text_color(t.foreground).child(`${info?.program?.name ?? address}${folder ? ` · ${folder}` : ""}`))
-          .when(list.length > 1 && pos >= 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${pos + 1}/${list.length}`)))
-          .when(this.busy, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).frames(["·", "··", "···"], 250)))
-          .when(focusedBar && !this.busy, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent).child("← → panes  ↑ ↓ spaces"))),
-      )
-      .child(button("popout-next", "›", (cx) => this.act(cx, (cx) => cycle(cx, 1))))
-      .child(button("popout-back", "put back", (cx) => this.act(cx, (cx) => popIn(cx)), true));
   }
 }
